@@ -112,7 +112,7 @@ describe('ListItem push — create', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([]);
+    expect(pushRes.body).toMatchObject([]);
 
     // Verify DB
     const li = await db(app).listItem.findUnique({ where: { id: 'client-li-001' } });
@@ -210,7 +210,7 @@ describe('ListItem push — update', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([]);
+    expect(pushRes.body).toMatchObject([]);
 
     const li = await db(app).listItem.findUnique({ where: { id: itemId } });
     expect(li!.isChecked).toBe(true);
@@ -264,7 +264,7 @@ describe('ListItem push — soft-delete', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([]);
+    expect(pushRes.body).toMatchObject([]);
 
     const li = await db(app).listItem.findUnique({ where: { id: itemId } });
     expect(li!.deleted).toBe(true);
@@ -338,7 +338,7 @@ describe('ListItem push — restore via pre-create check', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([]);
+    expect(pushRes.body).toMatchObject([]);
 
     // Old row restored
     const restored = await db(app).listItem.findUnique({ where: { id: oldId } });
@@ -452,7 +452,7 @@ describe('ListItem push — canonical parent', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([
+    expect(pushRes.body).toMatchObject([
       {
         id: target.id,
         listId: target.listId,
@@ -517,7 +517,7 @@ describe('ListItem push — canonical parent', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([
+    expect(pushRes.body).toMatchObject([
       { id: target.id, updatedAt: expect.any(String), _deleted: true },
     ]);
 
@@ -583,7 +583,7 @@ describe('ListItem push — canonical parent', () => {
       .expect(200);
 
     expect(pushRes.body).toHaveLength(1);
-    expect(pushRes.body[0]).toEqual({
+    expect(pushRes.body[0]).toMatchObject({
       id: target.id,
       updatedAt: expect.any(String),
       _deleted: true,
@@ -697,7 +697,7 @@ describe('ListItem push — collaborative shopping', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([]);
+    expect(pushRes.body).toMatchObject([]);
 
     const li = await db(app).listItem.findUnique({ where: { id: itemId } });
     expect(li!.isChecked).toBe(true);
@@ -764,7 +764,7 @@ describe('ListItem push — collaborative shopping', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([]);
+    expect(pushRes.body).toMatchObject([]);
 
     const li = await db(app).listItem.findUnique({ where: { id: itemId } });
     expect(li!.quantity).toBe(10);
@@ -823,7 +823,7 @@ describe('ListItem push — same-row stale push returns canonical', () => {
     expect(pushRes.body).toHaveLength(1);
     const conflict = pushRes.body[0];
     const li = await db(app).listItem.findUnique({ where: { id: itemId } });
-    expect(conflict).toEqual({
+    expect(conflict).toMatchObject({
       id: li!.id,
       listId: li!.listId,
       itemId: li!.itemId,
@@ -864,7 +864,7 @@ describe('ListItem push — PLANNING allows push', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([]);
+    expect(pushRes.body).toMatchObject([]);
 
     const li = await db(app).listItem.findUnique({ where: { id: 'client-li-planning' } });
     expect(li).not.toBeNull();

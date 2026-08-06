@@ -11,11 +11,13 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { SyncDeps } from '../sync-deps';
 import {
+  ConflictReason,
   PullResponse,
   PushRow,
   PushResponse,
   SyncCheckpoint,
   SyncDocument,
+  withConflictReason,
 } from '../sync.types';
 import { pullByAccess } from '../sync-helpers';
 
@@ -59,7 +61,7 @@ export async function pushItems(
       if (err instanceof ForbiddenException) {
         // User no longer has access to this store (e.g. left the household).
         // Return a tombstone conflict so RxDB stops retrying this row.
-        conflicts.push({ id, updatedAt: new Date().toISOString(), _deleted: true });
+        conflicts.push(withConflictReason({ id, updatedAt: new Date().toISOString(), _deleted: true }, 'MEMBERSHIP_REVOKED'));
         continue;
       }
       throw err;
@@ -71,7 +73,7 @@ export async function pushItems(
       const assumedAt = new Date(assumedMasterState.updatedAt as string).getTime();
       const actualAt = current.updatedAt.getTime();
       if (assumedAt !== actualAt) {
-        conflicts.push(itemToSyncDoc(current));
+        conflicts.push(withConflictReason(itemToSyncDoc(current), 'CONCURRENT_EDIT'));
         continue;
       }
     }
@@ -124,7 +126,7 @@ export async function pushItems(
         where: { storeId, name: newDocumentState.name as string, deleted: false },
       });
       if (activeDuplicate) {
-        conflicts.push(itemToSyncDoc(activeDuplicate));
+        conflicts.push(withConflictReason(itemToSyncDoc(activeDuplicate), 'DUPLICATE'));
         continue;
       }
 
@@ -147,7 +149,7 @@ export async function pushItems(
             where: { storeId, name: newDocumentState.name as string },
           });
           if (existing) {
-            conflicts.push(itemToSyncDoc(existing));
+            conflicts.push(withConflictReason(itemToSyncDoc(existing), 'DUPLICATE'));
             continue;
           }
         }

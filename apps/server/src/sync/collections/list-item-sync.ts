@@ -15,11 +15,13 @@ import { SyncDeps } from '../sync-deps';
 import { pullByAccess } from '../sync-helpers';
 
 import {
+  ConflictReason,
   PullResponse,
   PushRow,
   PushResponse,
   SyncCheckpoint,
   SyncDocument,
+  withConflictReason,
 } from '../sync.types';
 
 export async function pullListItems(
@@ -68,7 +70,7 @@ export async function pushListItems(
 
     if (!list) {
       // List no longer exists (deleted) or user can't see it — treat as tombstone.
-      conflicts.push({ id, updatedAt: new Date().toISOString(), _deleted: true });
+      conflicts.push(withConflictReason({ id, updatedAt: new Date().toISOString(), _deleted: true }, 'DELETED'));
       continue;
     }
 
@@ -76,19 +78,19 @@ export async function pushListItems(
       await deps.verifyStoreAccess(list.storeId, userId);
     } catch (err) {
       if (err instanceof ForbiddenException) {
-        conflicts.push({ id, updatedAt: new Date().toISOString(), _deleted: true });
+        conflicts.push(withConflictReason({ id, updatedAt: new Date().toISOString(), _deleted: true }, 'MEMBERSHIP_REVOKED'));
         continue;
       }
       throw err;
     }
 
     if (list.status === 'COMPLETED') {
-      conflicts.push({ id, updatedAt: new Date().toISOString(), _deleted: true });
+      conflicts.push(withConflictReason({ id, updatedAt: new Date().toISOString(), _deleted: true }, 'LIST_COMPLETED'));
       continue;
     }
 
     if (current && listId !== current.listId) {
-      conflicts.push(listItemToSyncDoc(current));
+      conflicts.push(withConflictReason(listItemToSyncDoc(current), 'CONCURRENT_EDIT'));
       continue;
     }
 
@@ -96,7 +98,7 @@ export async function pushListItems(
       const assumedAt = new Date(assumedMasterState.updatedAt as string).getTime();
       const actualAt = current.updatedAt.getTime();
       if (assumedAt !== actualAt) {
-        conflicts.push(listItemToSyncDoc(current));
+        conflicts.push(withConflictReason(listItemToSyncDoc(current), 'CONCURRENT_EDIT'));
         continue;
       }
     }
@@ -155,7 +157,7 @@ export async function pushListItems(
       });
       if (duplicate) {
         // Return the canonical server row so the client can reconcile.
-        conflicts.push(listItemToSyncDoc(duplicate));
+        conflicts.push(withConflictReason(listItemToSyncDoc(duplicate), 'DUPLICATE'));
         continue;
       }
 
@@ -185,7 +187,7 @@ export async function pushListItems(
             where: { listId, itemId },
           });
           if (canonical) {
-            conflicts.push(listItemToSyncDoc(canonical));
+            conflicts.push(withConflictReason(listItemToSyncDoc(canonical), 'DUPLICATE'));
           } else {
             throw err;
           }
