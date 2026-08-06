@@ -688,6 +688,38 @@ Key debug/observability points:
 5. **E2E test token**: Setting `sessionStorage.__grocerun_test_token__` before page load
    bypasses real auth token resolution — useful for local manual testing.
 
+## Database Lifecycle
+
+### Destroy-on-shrink rule
+
+> **When the client's authorization scope shrinks, the local RxDB database is destroyed and recreated. All collections re-pull from the server. Queued offline writes from the old scope are discarded. No old data crosses the boundary.**
+
+This rule is the durable revocation contract. It applies to three triggers:
+
+| Trigger | Detection | Scope |
+|---------|-----------|-------|
+| **Account switch** | `getAccountKey()` mismatch (client-side, triggers page reload via GROCERUN-69) | Full database |
+| **Membership revocation** | Pull returns 403 (server enforces per-request) | Full database |
+| **Token invalidation** | Pull returns 401 → `invalidateSession()` → `onSessionChange('invalidated')` → database teardown (GROCERUN-69) | Full database |
+
+All three triggers are **reactively detectable** — the server already enforces access at the pull/push boundary. A stale offline write cannot land even if the client tries, because the server rejects it with 403 or 401. No proactive generation counter or server-side reset signal is needed.
+
+The implementation path:
+
+1. **GROCERUN-69** wires `onSessionChange('invalidated')` → `teardownSyncInfrastructure()` in `database.ts`, closing SSE and cancelling all replication states.
+2. **GROCERUN-62** scopes the RxDB database identity to `{accountKey}`, ensuring account switch destroys and recreates the database (already triggered by page reload).
+3. **GROCERUN-65B** formalises the teardown in `resetRxDb()`: call `teardownSyncInfrastructure()` → destroy database → reinitialise → re-pull all collections.
+
+The key implementation invariant: `resetRxDb()` must cancel all active replications via `cancelAllReplications()` (which calls `.cancel()` on each replication state) **before** clearing the `activeReplications` array and closing the database. Failing to cancel first can leave replication promises dangling. GROCERUN-69 already enforces this via `teardownSyncInfrastructure()`.
+
+### Scoping decision: full database vs per-collection
+
+There are three arguments for destroying the entire database on ANY scope shrink, rather than attempting per-collection teardown:
+
+1. **Simplicity.** No scoping logic. No "affected collections" analysis. One teardown path for all three triggers.
+2. **Correctness.** Per-collection teardown requires knowing which collections are owned by the revoked household. That information is itself stored in the database being torn down — a circular dependency.
+3. **Performance is acceptable.** All six collections are small (configuration and list data, not media blobs). A full re-pull is fast.
+
 ## Related Docs
 
 - `apps/web/src/core/rxdb/database.ts` — Client RxDB setup, replication config, SSE
