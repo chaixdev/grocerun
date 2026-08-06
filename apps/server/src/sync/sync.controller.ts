@@ -10,6 +10,7 @@ import {
   Res,
   HttpCode,
 } from '@nestjs/common';
+import { ZodValidationPipe } from 'nestjs-zod';
 import { Request, Response } from 'express';
 import { SyncService, SyncCollection } from './sync.service';
 import { SseBroadcastService } from './sse-broadcast.service';
@@ -17,6 +18,7 @@ import { AuthGuard, JwtPayload } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SyncCheckpoint, PushRow } from './sync.types';
 import { SyncPullParamsDto } from './dto/sync-pull-params.dto';
+import { SyncPushRowsSchema } from './dto/sync-push-rows.dto';
 
 @Controller('sync')
 @UseGuards(AuthGuard)
@@ -57,7 +59,7 @@ export class SyncController {
   @HttpCode(200)
   async push(
     @Param('collection') collection: string,
-    @Body() rows: PushRow[],
+    @Body(new ZodValidationPipe(SyncPushRowsSchema)) rows: PushRow[],
     @CurrentUser() user: JwtPayload,
   ) {
     const conflicts = await this.syncService.push(

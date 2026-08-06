@@ -1,11 +1,14 @@
 import { z } from 'zod';
-import { createZodDto } from 'nestjs-zod';
 
 const SyncPushRowSchema = z.object({
   newDocumentState: z.record(z.string(), z.unknown()),
   assumedMasterState: z.record(z.string(), z.unknown()).nullable().optional(),
 });
 
-export class SyncPushRowsDto extends createZodDto(z.object({
-  rows: z.array(SyncPushRowSchema),
-})) {}
+/**
+ * Schema for the raw POST /sync/:collection/push body — an array of push rows.
+ * Applied directly via @Body(new ZodValidationPipe(SyncPushRowsSchema))
+ * because the body is a top-level array, not an object (createZodDto requires
+ * an object shape).
+ */
+export const SyncPushRowsSchema = z.array(SyncPushRowSchema);
