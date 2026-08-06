@@ -16,6 +16,7 @@ import { SseBroadcastService } from './sse-broadcast.service';
 import { AuthGuard, JwtPayload } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SyncCheckpoint, PushRow } from './sync.types';
+import { SyncPullParamsDto } from './dto/sync-pull-params.dto';
 
 @Controller('sync')
 @UseGuards(AuthGuard)
@@ -32,18 +33,16 @@ export class SyncController {
   @Get(':collection/pull')
   async pull(
     @Param('collection') collection: string,
-    @Query('updatedAt') updatedAt: string | undefined,
-    @Query('id') id: string | undefined,
-    @Query('batchSize') batchSize: string | undefined,
+    @Query() params: SyncPullParamsDto,
     @CurrentUser() user: JwtPayload,
   ) {
     const checkpoint: SyncCheckpoint | null =
-      updatedAt && id ? { updatedAt, id } : null;
+      params.updatedAt && params.id ? { updatedAt: params.updatedAt, id: params.id } : null;
 
     return this.syncService.pull(
       collection as SyncCollection,
       checkpoint,
-      batchSize ? parseInt(batchSize, 10) : 100,
+      params.batchSize ? parseInt(params.batchSize, 10) : 100,
       user.userId!,
     );
   }

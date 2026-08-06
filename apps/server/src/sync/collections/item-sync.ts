@@ -84,14 +84,8 @@ export async function pushItems(
         });
       }
     } else if (current) {
-      // Pin updatedAt to what the client sent so assumedMasterState
-      // comparison on the next push doesn't false-conflict against
-      // Prisma's @updatedAt (which would use server time otherwise).
-      const clientUpdatedAt = newDocumentState.updatedAt;
-      const updatedAt = typeof clientUpdatedAt === 'string'
-        ? new Date(clientUpdatedAt)
-        : new Date();
-
+      // updatedAt is server-authoritative — never trust the client-supplied
+      // timestamp on writes.
       await deps.prisma.item.update({
         where: { id },
         data: {
@@ -101,15 +95,10 @@ export async function pushItems(
           note,
           deleted: false,
           deletedAt: null,
-          updatedAt,
+          updatedAt: new Date(),
         },
       });
     } else {
-      const clientUpdatedAt = newDocumentState.updatedAt;
-      const updatedAt = typeof clientUpdatedAt === 'string'
-        ? new Date(clientUpdatedAt)
-        : new Date();
-
       // Check for soft-deleted row to restore
       const softDeleted = await deps.prisma.item.findFirst({
         where: { storeId, name: newDocumentState.name as string, deleted: true },
@@ -124,7 +113,7 @@ export async function pushItems(
             note,
             deleted: false,
             deletedAt: null,
-            updatedAt,
+            updatedAt: new Date(),
           },
         });
         continue;
@@ -149,7 +138,7 @@ export async function pushItems(
             sectionId: newDocumentState.sectionId as string | null,
             defaultUnit: newDocumentState.defaultUnit as string | null,
             note,
-            updatedAt,
+            updatedAt: new Date(),
           },
         });
       } catch (err) {

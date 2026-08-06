@@ -109,14 +109,8 @@ export async function pushListItems(
         });
       }
     } else if (current) {
-      // Pin updatedAt to what the client sent so assumedMasterState
-      // comparison on the next push doesn't false-conflict against
-      // Prisma's @updatedAt (which would use server time otherwise).
-      const clientUpdatedAt = newDocumentState.updatedAt;
-      const updatedAt = typeof clientUpdatedAt === 'string'
-        ? new Date(clientUpdatedAt)
-        : new Date();
-
+      // updatedAt is server-authoritative — never trust the client-supplied
+      // timestamp on writes.
       await deps.prisma.listItem.update({
         where: { id },
         data: {
@@ -127,16 +121,10 @@ export async function pushListItems(
             (newDocumentState.purchasedQuantity as number | undefined) ?? null,
           deleted: false,
           deletedAt: null,
-          updatedAt,
+          updatedAt: new Date(),
         },
       });
     } else {
-      // Compute updatedAt FIRST for use in both soft-delete restore and create.
-      const clientUpdatedAt = newDocumentState.updatedAt;
-      const updatedAt = typeof clientUpdatedAt === 'string'
-        ? new Date(clientUpdatedAt)
-        : new Date();
-
       // Check for soft-deleted row to restore (unique constraint changed to
       // @@unique([listId, itemId, deleted]) so soft-deleted rows no longer
       // block creation, but we still restore in-place for data continuity).
@@ -154,7 +142,7 @@ export async function pushListItems(
               (newDocumentState.purchasedQuantity as number | undefined) ?? null,
             deleted: false,
             deletedAt: null,
-            updatedAt,
+            updatedAt: new Date(),
           },
         });
         continue;
@@ -186,7 +174,7 @@ export async function pushListItems(
             unit: (newDocumentState.unit as string | undefined) ?? null,
             purchasedQuantity:
               (newDocumentState.purchasedQuantity as number | undefined) ?? null,
-            updatedAt,
+            updatedAt: new Date(),
           },
         });
       } catch (err) {
