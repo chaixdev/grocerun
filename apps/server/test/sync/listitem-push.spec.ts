@@ -253,10 +253,12 @@ describe('ListItem push — soft-delete', () => {
       .send([
         {
           newDocumentState: {
-            id: itemId,
+             id: itemId,
             listId,
             itemId: catalogItemId,
             _deleted: true,
+            isChecked: false,
+            quantity: 0,
             updatedAt: new Date().toISOString(),
           },
           assumedMasterState: null,
@@ -305,10 +307,12 @@ describe('ListItem push — restore via pre-create check', () => {
       .send([
         {
           newDocumentState: {
-            id: oldId,
+             id: oldId,
             listId,
             itemId: catalogItemId,
             _deleted: true,
+            isChecked: false,
+            quantity: 0,
             updatedAt: new Date().toISOString(),
           },
           assumedMasterState: null,
@@ -338,7 +342,8 @@ describe('ListItem push — restore via pre-create check', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toMatchObject([]);
+    expect(pushRes.body).toHaveLength(1);
+    expect(pushRes.body[0]._conflict_reason).toBe('DUPLICATE');
 
     // Old row restored
     const restored = await db(app).listItem.findUnique({ where: { id: oldId } });
@@ -407,6 +412,7 @@ describe('ListItem push — COMPLETED list lock', () => {
     // Should return conflict
     expect(pushRes.body).toHaveLength(1);
     expect(pushRes.body[0]._deleted).toBe(true);
+    expect(pushRes.body[0]._conflict_reason).toBe('LIST_COMPLETED');
   });
 });
 
@@ -466,6 +472,7 @@ describe('ListItem push — canonical parent', () => {
         _deleted: target.deleted,
       },
     ]);
+    expect(pushRes.body[0]._conflict_reason).toBe('CONCURRENT_EDIT');
 
     const unchanged = await db(app).listItem.findUnique({ where: { id: target.id } });
     expect(unchanged).toMatchObject({
@@ -520,6 +527,7 @@ describe('ListItem push — canonical parent', () => {
     expect(pushRes.body).toMatchObject([
       { id: target.id, updatedAt: expect.any(String), _deleted: true },
     ]);
+    expect(pushRes.body[0]._conflict_reason).toBe('DELETED');
 
     const unchanged = await db(app).listItem.findUnique({ where: { id: target.id } });
     expect(unchanged).toMatchObject({
@@ -588,6 +596,7 @@ describe('ListItem push — canonical parent', () => {
       updatedAt: expect.any(String),
       _deleted: true,
     });
+    expect(pushRes.body[0]._conflict_reason).toBe('MEMBERSHIP_REVOKED');
 
     const unchanged = await prisma.listItem.findUnique({ where: { id: target.id } });
     expect(unchanged).toMatchObject({
@@ -636,6 +645,7 @@ describe('ListItem push — canonical parent', () => {
 
     expect(pushRes.body).toHaveLength(1);
     expect(pushRes.body[0]._deleted).toBe(true);
+    expect(pushRes.body[0]._conflict_reason).toBe('LIST_COMPLETED');
 
     const unchanged = await db(app).listItem.findUnique({ where: { id: target.id } });
     expect(unchanged).toMatchObject({
@@ -835,6 +845,7 @@ describe('ListItem push — same-row stale push returns canonical', () => {
       updatedAt: li!.updatedAt.toISOString(),
       _deleted: li!.deleted,
     });
+    expect(conflict._conflict_reason).toBe('CONCURRENT_EDIT');
   });
 });
 
@@ -929,6 +940,7 @@ describe('ListItem push — assumedMasterState conflict', () => {
     const conflict = pushRes.body[0];
     expect(conflict.id).toBe(itemId);
     expect(conflict._deleted).toBe(false);
+    expect(conflict._conflict_reason).toBe('CONCURRENT_EDIT');
 
     // DB should NOT have been updated
     const li = await db(app).listItem.findUnique({ where: { id: itemId } });

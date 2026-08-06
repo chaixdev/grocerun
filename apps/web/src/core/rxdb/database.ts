@@ -464,9 +464,15 @@ function startPullReplication<DocType, Checkpoint extends { id: string; updatedA
                 throw new Error(`Sync push failed: ${res.status}`)
               }
 
-              // SAFETY: res.ok was verified above (line 455); the push endpoint returns the server's conflict rows in the array shape RxDB's push handler expects
-              const conflicts = (await res.json()) as WithDeleted<DocType>[]
-              emitDiagnostic({ type: 'push', collection: collectionName, status: res.status, rowCount: rows.length, conflictCount: conflicts.length, durationMs: Date.now() - t0, at: t0 })
+const rawConflicts: Array<Record<string, unknown>> = await res.json()
+              const conflicts: WithDeleted<DocType>[] = rawConflicts as WithDeleted<DocType>[]
+              const conflictCount = conflicts.length
+              for (const c of rawConflicts) {
+                if (c._conflict_reason) {
+                  console.warn(`[RxDB] push conflict: ${collectionName}/${String(c.id)} reason=${String(c._conflict_reason)}`)
+                }
+              }
+              emitDiagnostic({ type: 'push', collection: collectionName, status: res.status, rowCount: rows.length, conflictCount, durationMs: Date.now() - t0, at: t0 })
               return conflicts
             },
           },

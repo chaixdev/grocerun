@@ -2,7 +2,16 @@ import { z } from 'zod';
 
 const SyncPushRowSchema = z.object({
   newDocumentState: z.record(z.string(), z.unknown()),
-  assumedMasterState: z.record(z.string(), z.unknown()).nullable().optional(),
+  // Validate that assumedMasterState, when present and non-null, has a
+  // well-formed updatedAt ISO-8601 string. Other fields are passed through
+  // (only updatedAt is read for the concurrency check). A malformed
+  // updatedAt is rejected with 400 here rather than silently misclassified
+  // as CONCURRENT_EDIT downstream.
+  assumedMasterState: z
+    .object({ updatedAt: z.string().datetime().optional() })
+    .passthrough()
+    .nullable()
+    .optional(),
 });
 
 /**

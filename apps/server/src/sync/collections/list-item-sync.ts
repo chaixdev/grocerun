@@ -10,12 +10,13 @@
  */
 
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ZodError } from 'zod';
 import { Prisma } from '../../generated/prisma/client';
+import { SyncPushListItemSchema } from '@grocerun/dto';
 import { SyncDeps } from '../sync-deps';
 import { pullByAccess } from '../sync-helpers';
 
 import {
-  ConflictReason,
   PullResponse,
   PushRow,
   PushResponse,
@@ -50,13 +51,26 @@ export async function pushListItems(
 
   for (const row of rows) {
     const { newDocumentState, assumedMasterState } = row;
-    const id = newDocumentState.id as string;
-    const listId = newDocumentState.listId as string;
-    const itemId = newDocumentState.itemId as string;
 
-    if (!listId || !itemId) {
-      throw new BadRequestException(`Missing listId or itemId in document ${id}`);
+    // Validate document fields against the collection-specific schema
+    let doc: { id: string; listId: string; itemId: string; isChecked: boolean; quantity: number; unit?: string | null; purchasedQuantity?: number | null; updatedAt: string; _deleted?: boolean };
+    try {
+      doc = SyncPushListItemSchema.strict().parse(newDocumentState);
+    } catch (err) {
+      if (err instanceof ZodError) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'INVALID_PUSH_DOCUMENT',
+          message: 'Invalid listItem push document',
+          issues: err.issues,
+        });
+      }
+      throw err;
     }
+
+    const id = doc.id;
+    const listId = doc.listId;
+    const itemId = doc.itemId;
 
     // Existing rows are always authorized and lifecycle-gated by their
     // canonical parent, never by a client-supplied listId.
@@ -103,7 +117,7 @@ export async function pushListItems(
       }
     }
 
-    if (newDocumentState._deleted) {
+    if (doc._deleted) {
       if (current && !current.deleted) {
         await deps.prisma.listItem.update({
           where: { id },
@@ -116,11 +130,10 @@ export async function pushListItems(
       await deps.prisma.listItem.update({
         where: { id },
         data: {
-          isChecked: newDocumentState.isChecked as boolean,
-          quantity: newDocumentState.quantity as number,
-          unit: (newDocumentState.unit as string | undefined) ?? null,
-          purchasedQuantity:
-            (newDocumentState.purchasedQuantity as number | undefined) ?? null,
+          isChecked: doc.isChecked,
+          quantity: doc.quantity,
+          unit: doc.unit ?? null,
+          purchasedQuantity: doc.purchasedQuantity ?? null,
           deleted: false,
           deletedAt: null,
           updatedAt: new Date(),
@@ -129,24 +142,26 @@ export async function pushListItems(
     } else {
       // Check for soft-deleted row to restore (unique constraint changed to
       // @@unique([listId, itemId, deleted]) so soft-deleted rows no longer
-      // block creation, but we still restore in-place for data continuity).
+      // block creation, but we restore in-place for data continuity.
+      // This is a conflict: the canonical row exists under a different PK;
+      // the client must reconcile or risk a ghost document.
       const softDeleted = await deps.prisma.listItem.findFirst({
         where: { listId, itemId, deleted: true },
       });
       if (softDeleted) {
-        await deps.prisma.listItem.update({
+        const restored = await deps.prisma.listItem.update({
           where: { id: softDeleted.id },
           data: {
-            isChecked: (newDocumentState.isChecked as boolean) ?? false,
-            quantity: (newDocumentState.quantity as number) ?? 1,
-            unit: (newDocumentState.unit as string | undefined) ?? null,
-            purchasedQuantity:
-              (newDocumentState.purchasedQuantity as number | undefined) ?? null,
+            isChecked: doc.isChecked,
+            quantity: doc.quantity,
+            unit: doc.unit ?? null,
+            purchasedQuantity: doc.purchasedQuantity ?? null,
             deleted: false,
             deletedAt: null,
             updatedAt: new Date(),
           },
         });
+        conflicts.push(withConflictReason(listItemToSyncDoc(restored), 'DUPLICATE'));
         continue;
       }
 
@@ -171,11 +186,10 @@ export async function pushListItems(
             id,
             listId,
             itemId,
-            isChecked: (newDocumentState.isChecked as boolean) ?? false,
-            quantity: (newDocumentState.quantity as number) ?? 1,
-            unit: (newDocumentState.unit as string | undefined) ?? null,
-            purchasedQuantity:
-              (newDocumentState.purchasedQuantity as number | undefined) ?? null,
+            isChecked: doc.isChecked,
+            quantity: doc.quantity,
+            unit: doc.unit ?? null,
+            purchasedQuantity: doc.purchasedQuantity ?? null,
             updatedAt: new Date(),
           },
         });

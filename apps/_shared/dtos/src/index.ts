@@ -206,7 +206,7 @@ export const SyncPushItemSchema = z.object({
   sectionId: z.string().optional().nullable(),
   defaultUnit: z.string().optional().nullable(),
   note: z.string().optional().nullable(),
-  purchaseCount: z.number().int().min(0),
+  purchaseCount: z.number().int().min(0).optional(),
   lastPurchased: z.string().datetime().optional().nullable(),
   updatedAt: z.string().datetime(),
   _deleted: z.boolean().optional(),
