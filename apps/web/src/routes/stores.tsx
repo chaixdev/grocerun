@@ -28,7 +28,7 @@ export function StoresPage() {
             if (!confirm('This will delete all local data and re-sync from the server. Continue?')) return
             setCleaningStores(true)
             await resetRxDb()
-            router.navigate({ to: "/lists", replace: true })
+            router.navigate({ to: "/stores", replace: true })
         }
 
         return (

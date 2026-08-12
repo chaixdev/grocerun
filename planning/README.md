@@ -32,9 +32,15 @@ Code review output from the `grocerun-deep-reviewer`. Named by date and branch.
 
 ### `archive/`
 Historical plans, investigations, and summaries that are no longer canonical but
-remain useful as project context. Archived documents should not be used as
-current implementation guidance without checking `wiki/`, `apps/*/README.md`,
-and `planning/tickets/PROJECT-STATUS.md` first.
+remain useful as project context.
+
+**Structure:**
+- `archive/phase-migration/` — Phase 2–5 migration docs (pre-1.0, complete)
+- `archive/reviews/` — Completed code reviews from the migration era
+- `archive/` (root) — Completed ticket docs, audit fix plans, and analysis docs
+
+Archived documents should not be used as current implementation guidance without
+checking `wiki/`, `apps/*/README.md`, and `planning/tickets/PROJECT-STATUS.md` first.
 
 ## Relationship to `wiki/`
 

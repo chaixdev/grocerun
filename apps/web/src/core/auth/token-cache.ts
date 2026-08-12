@@ -108,6 +108,7 @@ export function readCachedAuth(): CachedAuth | null {
   try {
     const raw = localStorage.getItem(AUTH_TOKEN_CACHE_KEY)
     if (!raw) return null
+    // SAFETY: JSON.parse returns `any`; the shape is validated field-by-field by the typeof checks immediately below (lines 113-117), which clear the cache and return null on any mismatch
     const value = JSON.parse(raw) as Partial<CachedAuth>
     if (
       typeof value.accessToken !== 'string' ||
@@ -122,6 +123,7 @@ export function readCachedAuth(): CachedAuth | null {
       clearCachedAuth()
       return null
     }
+    // SAFETY: the typeof checks above (lines 113-117) verified accessToken (string), expiresAt (number), and user.sub (string) are all present, so value is a complete CachedAuth
     return value as CachedAuth
   } catch {
     clearCachedAuth()
@@ -135,4 +137,19 @@ export function getCachedAccessToken(): string | null {
 
 export function getCachedUser(): CachedAuthUser | null {
   return readCachedAuth()?.user ?? null
+}
+
+/**
+ * Decode token claims for diagnostics (no verification).
+ * Returns expiresAt (ms) and sub, or nulls if the token can't be decoded.
+ */
+export function getTokenDiagnostics(token: string | null): {
+  expiresAt: number | null
+  sub: string | null
+} {
+  const payload = token ? decodeJwtPayload(token) : null
+  if (!payload) return { expiresAt: null, sub: null }
+  const expiresAt = typeof payload.exp === 'number' ? payload.exp * 1000 : null
+  const sub = typeof payload.sub === 'string' ? payload.sub : null
+  return { expiresAt, sub }
 }

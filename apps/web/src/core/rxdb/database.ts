@@ -17,7 +17,7 @@ import { wrappedValidateZSchemaStorage } from 'rxdb/plugins/validate-z-schema'
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie'
 import { replicateRxCollection, RxReplicationState } from 'rxdb/plugins/replication'
 import { Subject } from 'rxjs'
-import { invalidateSession, getAccessToken, refreshAccessToken, getStreamUrl, onSessionChange } from '@/core/auth'
+import { invalidateSession, getAccessToken, refreshAccessToken, getStreamUrl, onSessionChange, getTokenDiagnostics } from '@/core/auth'
 import { emitDiagnostic } from '../diagnostics/event-bus'
 import {
   sectionSchema,
@@ -78,32 +78,6 @@ function cancelAllReplications(): void {
     state.cancel().catch(() => { /* best-effort teardown */ })
   }
   activeReplications.length = 0
-}
-
-// ---------------------------------------------------------------------------
-// JWT helpers for diagnostics (decode without verification)
-// ---------------------------------------------------------------------------
-function decodeJwtPayload(token: string | null): Record<string, unknown> | null {
-  if (!token) return null
-  try {
-    const parts = token.split('.')
-    if (parts.length !== 3) return null
-    return JSON.parse(atob(parts[1]))
-  } catch {
-    return null
-  }
-}
-
-function decodeJwtExp(token: string | null): number | null {
-  const payload = decodeJwtPayload(token)
-  if (!payload || typeof payload.exp !== 'number') return null
-  return payload.exp * 1000
-}
-
-function decodeJwtSub(token: string | null): string | null {
-  const payload = decodeJwtPayload(token)
-  if (!payload || typeof payload.sub !== 'string') return null
-  return payload.sub
 }
 
 // ---------------------------------------------------------------------------
@@ -254,6 +228,7 @@ let sectionPullStream$: Subject<RxReplicationPullStreamItem<SectionDocType, Sect
  */
 export function resyncSections() {
   if (sectionPullStream$) {
+    // SAFETY: 'RESYNC' is RxDB's documented string marker for triggering an immediate re-pull from the pull stream
     sectionPullStream$.next('RESYNC' as RxReplicationPullStreamItem<SectionDocType, SectionCheckpoint>)
   }
 }
@@ -285,6 +260,7 @@ let itemPullStream$: Subject<RxReplicationPullStreamItem<ItemDocType, ItemCheckp
 
 export function resyncItems() {
   if (itemPullStream$) {
+    // SAFETY: 'RESYNC' is RxDB's documented string marker for triggering an immediate re-pull from the pull stream
     itemPullStream$.next('RESYNC' as RxReplicationPullStreamItem<ItemDocType, ItemCheckpoint>)
   }
 }
@@ -294,6 +270,7 @@ let listPullStream$: Subject<RxReplicationPullStreamItem<ListDocType, ListCheckp
 
 export function resyncLists() {
   if (listPullStream$) {
+    // SAFETY: 'RESYNC' is RxDB's documented string marker for triggering an immediate re-pull from the pull stream
     listPullStream$.next('RESYNC' as RxReplicationPullStreamItem<ListDocType, ListCheckpoint>)
   }
 }
@@ -303,6 +280,7 @@ let listItemPullStream$: Subject<RxReplicationPullStreamItem<ListItemDocType, Li
 
 export function resyncListItems() {
   if (listItemPullStream$) {
+    // SAFETY: 'RESYNC' is RxDB's documented string marker for triggering an immediate re-pull from the pull stream
     listItemPullStream$.next('RESYNC' as RxReplicationPullStreamItem<ListItemDocType, ListItemCheckpoint>)
   }
 }
@@ -312,6 +290,7 @@ let householdPullStream$: Subject<RxReplicationPullStreamItem<HouseholdDocType, 
 
 export function resyncHouseholds() {
   if (householdPullStream$) {
+    // SAFETY: 'RESYNC' is RxDB's documented string marker for triggering an immediate re-pull from the pull stream
     householdPullStream$.next('RESYNC' as RxReplicationPullStreamItem<HouseholdDocType, HouseholdCheckpoint>)
   }
 }
@@ -321,6 +300,7 @@ let storePullStream$: Subject<RxReplicationPullStreamItem<StoreDocType, StoreChe
 
 export function resyncStores() {
   if (storePullStream$) {
+    // SAFETY: 'RESYNC' is RxDB's documented string marker for triggering an immediate re-pull from the pull stream
     storePullStream$.next('RESYNC' as RxReplicationPullStreamItem<StoreDocType, StoreCheckpoint>)
   }
 }
@@ -414,7 +394,8 @@ function startPullReplication<DocType, Checkpoint extends { id: string; updatedA
 
         const t0 = Date.now()
         const token = await getAccessToken()
-        emitDiagnostic({ type: 'auth', hasToken: !!token, expiresAt: decodeJwtExp(token), userId: decodeJwtSub(token), at: t0 })
+        const { expiresAt, sub } = getTokenDiagnostics(token)
+        emitDiagnostic({ type: 'auth', hasToken: !!token, expiresAt, userId: sub, at: t0 })
 
         let res = await fetch(`${basePath}/pull?${params}`, {
           cache: 'no-store',
@@ -483,6 +464,7 @@ function startPullReplication<DocType, Checkpoint extends { id: string; updatedA
                 throw new Error(`Sync push failed: ${res.status}`)
               }
 
+              // SAFETY: res.ok was verified above (line 455); the push endpoint returns the server's conflict rows in the array shape RxDB's push handler expects
               const conflicts = (await res.json()) as WithDeleted<DocType>[]
               emitDiagnostic({ type: 'push', collection: collectionName, status: res.status, rowCount: rows.length, conflictCount: conflicts.length, durationMs: Date.now() - t0, at: t0 })
               return conflicts
@@ -518,7 +500,7 @@ export const SYNC_COLLECTION_NAMES = [
   'listItem',
   'store',
   'household',
-] as const
+] as const // SAFETY: compile-time-only literal narrowing of the SYNC_COLLECTION_NAMES array — no runtime coercion, no runtime invariant at stake
 
 export type SyncCollectionName = (typeof SYNC_COLLECTION_NAMES)[number]
 
@@ -535,6 +517,7 @@ function getSyncCollectionName(basePath: string): SyncCollectionName {
   if (!syncCollectionNameSet.has(collectionName)) {
     throw new Error(`Unknown sync collection: ${collectionName}`)
   }
+  // SAFETY: collectionName was verified by syncCollectionNameSet.has() at line 510, which throws on any value not present in SYNC_COLLECTION_NAMES
   return collectionName as SyncCollectionName
 }
 
@@ -543,6 +526,7 @@ export function registerPullStream<DocType, Checkpoint>(
   subject: Subject<RxReplicationPullStreamItem<DocType, Checkpoint>>,
 ) {
   sharedPullStreams.set(collectionName, {
+    // SAFETY: 'RESYNC' is RxDB's documented string marker for triggering an immediate re-pull from the pull stream
     resync: () => subject.next('RESYNC' as RxReplicationPullStreamItem<DocType, Checkpoint>),
   })
   if (!visibilityListenerAdded) {
@@ -618,6 +602,7 @@ export function handleSyncChangedPayload(rawData: string) {
         && candidate.every((name): name is string => typeof name === 'string')
         && candidate.every((name) => syncCollectionNameSet.has(name))
       ) {
+        // SAFETY: every element of candidate passed syncCollectionNameSet.has() at line 594 (the every() check above), and Set deduplication preserves that membership
         collections = [...new Set(candidate)] as SyncCollectionName[]
       }
     }
@@ -716,12 +701,14 @@ export async function openSharedSyncStream(url: string, forceRefresh = false) {
   src.addEventListener('SYNC_CHANGED', (event) => {
     resetWatchdog()
     emitDiagnostic({ type: 'resync', source: 'sse', at: Date.now() })
+    // SAFETY: per the EventSource spec, addEventListener('SYNC_CHANGED') delivers a MessageEvent whose data is the raw SSE payload string
     handleSyncChangedPayload((event as MessageEvent).data)
   })
 
   src.addEventListener('HOUSEHOLD_REMOVED', (event) => {
     resetWatchdog()
     try {
+      // SAFETY: per the EventSource spec the listener receives a MessageEvent, and the server's HOUSEHOLD_REMOVED payload is a JSON object with an optional householdId — guarded by the `if (data.householdId)` check and surrounding try/catch
       const data = JSON.parse((event as MessageEvent).data) as { householdId?: string }
       if (data.householdId) {
         void removeHouseholdSubtreeFromLocalDb(data.householdId)

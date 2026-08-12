@@ -1,8 +1,14 @@
 # Test Design Strategy
 
+> **Status:** Superseded by [ADR 008](../../wiki/adr/008-testing-strategy-revision.md)
+> and [`wiki/rules/testing-standards.md`](../../wiki/rules/testing-standards.md)
+>
+> This document reflects the Phase 2-era testing approach. The Playwright-heavy
+> strategy was replaced by a Vitest-dominant pyramid with a small critical
+> Playwright journey suite. Retained for historical context only.
+
 **Version:** 1.0  
 **Date:** 2026-01-10  
-**Status:** Active  
 **Owner:** Development Team
 
 ---

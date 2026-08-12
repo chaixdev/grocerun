@@ -1,6 +1,6 @@
 # UX Refinement For Local-First Shopping
 
-**Status:** NOT STARTED
+**Status:** PARTIALLY ADDRESSED — shopping-lock UX removed by GROCERUN-64 (Aug 2026); other UX gaps remain open
 
 ## Summary
 

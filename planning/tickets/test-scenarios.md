@@ -1,8 +1,13 @@
 # Grocerun E2E Test Scenarios
 
+> **Status:** Superseded by [ADR 008](../../wiki/adr/008-testing-strategy-revision.md)
+>
+> The fixture-based testing approach described here was replaced by a 3-spec
+> Playwright journey suite with API-seeded test data. Retained for historical
+> context only.
+
 **Version:** 2.0  
-**Date:** 2026-01-12  
-**Status:** Updated with Fixture-Based Testing Approach
+**Date:** 2026-01-12
 
 ---
 

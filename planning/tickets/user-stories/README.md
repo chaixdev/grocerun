@@ -29,13 +29,18 @@ This directory contains consolidated user stories for Grocerun, migrated from th
 - 🔲 **PLANNED** - Design complete, implementation pending
 - ❌ **DEPRECATED** - Story superseded or cancelled
 
+## Recent Changes
+
+- **GROCERUN-64 (Aug 2026):** Exclusive shopping lock removed — any household member can now edit PLANNING/SHOPPING lists. US-9 (Shopping Lifecycle) should reflect collaborative editing semantics when implemented.
+- **GROCERUN-69 (Aug 2026):** Auth consolidation under `core/auth/` facade — may affect US-10 (Settings) profile editing scope. Review found 3 CRITICAL issues, not yet merged.
+
 ## Related Documentation
 
 - [Test Scenarios](../test-scenarios.md) - E2E test definitions
 - [Product Evolution Spec](../product-evolution-spec.md) - Overall product roadmap
-- [Test Design Strategy](../test-design-strategy.md) - Testing approach
-- [Phase 2 Migration](../PHASE-2-MIGRATION.md) - Current phase details
+- [Architecture Simplification Path](../tickets/architecture-simplification-implementation-path.md) - Active programme playbook
+- [Project Status](../tickets/PROJECT-STATUS.md) - Current project state
 
 ---
 
-**Last Updated:** June 14, 2026
+**Last Updated:** August 12, 2026

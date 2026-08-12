@@ -77,6 +77,7 @@ async function request<T>(
       }
 
       const data = await retryRes.json()
+      // SAFETY: this branch runs only when schema is absent, so the caller opts into trusting the server contract (boundaries are validated server-side by Zod); retryRes.ok was verified above
       return schema ? schema.parse(data) : data as T
     } catch (err) {
       if (err instanceof ApiError) throw err
@@ -95,6 +96,7 @@ async function request<T>(
   }
 
   const data = await res.json()
+  // SAFETY: this branch runs only when schema is absent, so the caller opts into trusting the server contract (boundaries are validated server-side by Zod); res.ok was verified above
   return schema ? schema.parse(data) : data as T
 }
 

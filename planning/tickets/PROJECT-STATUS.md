@@ -2,69 +2,45 @@
 
 ## Executive Summary
 
-This document provides a comprehensive overview of the Grocerun project's current state, ongoing work, and next steps. This is designed to enable seamless continuation of work across different machines or sessions.
+Grocerun is a **local-first household grocery list app**. The 5-phase migration from Next.js monolith to Vite SPA + NestJS backend is **complete** and **v1.0.0 shipped** on June 17, 2026. The current focus is a **post-1.0 architecture simplification programme** (GROCERUN-48/62–73).
 
 ---
 
 ## Project Vision
 
-**Grocerun** is a household grocery list management application that is being transformed from a traditional client-server architecture to a **Local-First** application using an evolutive migration strategy.
+Grocerun enables households to collaboratively manage shopping lists with offline-first sync. All reads come from local RxDB (IndexedDB); writes go local-first, then sync to the server via push/pull/stream with SSE real-time broadcast.
 
 ### Core Objectives
 
-1. **Local-First Architecture**: Enable offline-first functionality with RxDB for local storage
-2. **Real-time Sync**: Implement bidirectional synchronization between local RxDB and cloud backend
-3. **Scalability**: Separate frontend (Next.js) from backend (NestJS) with clear API boundaries
-4. **Maintainability**: Use monorepo structure with independent deployable services
-5. **Zero Downtime**: Maintain working application at every migration step
+1. **Local-First Architecture**: Offline-first functionality with RxDB for local storage
+2. **Real-time Sync**: Bidirectional sync between local RxDB and cloud backend
+3. **Collaborative Shopping**: Any household member can edit active lists (no exclusive lock)
+4. **Maintainability**: Monorepo with independent deployable services
+5. **Self-Hosting**: Single Docker container, SQLite, no external service dependencies
 
 ---
 
 ## Current Architecture
-
-### Workspace Structure
-
-```
-grocerun/
-├── apps/
-│   ├── web/          # Vite SPA frontend (port 3000)
-│   ├── server/       # NestJS backend (port 3001)
-│   ├── e2e/          # Playwright end-to-end tests
-│   └── _shared/
-│       └── dtos/     # Shared DTOs (Zod schemas)
-├── wiki/             # Canonical documentation (truth)
-│   ├── adr/          # Architecture Decision Records
-│   ├── architecture/ # System architecture docs
-│   ├── rules/        # Coding standards & conventions
-│   ├── technical-design/ # Feature-level technical mechanics
-│   └── development/  # Developer guides & workflows
-├── planning/         # Work-in-progress & speculative
-│   ├── tickets/      # Phase plans, user stories, designs
-│   ├── brainstorm/   # Solution exploration
-│   └── reviews/      # Code review output
-├── .opencode/        # Agent skills, commands, config
-└── AGENTS.md         # Agent guide
-```
 
 ### Technology Stack
 
 | Component | Technology | Version | Purpose |
 |-----------|-----------|---------|---------|
 | Frontend | Vite + React | 7.x / 19.x | SPA framework with RxDB local-first |
-| Local DB | RxDB + Dexie.js | - | Offline-first reactive storage |
+| Local DB | RxDB + Dexie.js | — | Offline-first reactive storage |
 | Backend | NestJS | 11.x | Node.js REST + Sync API framework |
-| Database | SQLite | - | Relational database (Prisma ORM) |
+| Database | SQLite | — | Relational database (Prisma ORM) |
 | ORM | Prisma | 7.2.0 | Database client and migrations |
 | Auth | oidc-spa | 1.x | Google OIDC authentication (Google-only) |
 | Node.js | Node.js | 22.21.1 | Runtime (managed via .nvmrc) |
-| Workspace | NPM Workspaces | - | Monorepo management |
-| Version | 1.0.0-rc.5 | - | All workspace packages |
+| Workspace | NPM Workspaces | — | Monorepo management |
+| Version | 1.0.0 | — | All workspace packages |
 
-### Current State Diagram
+### Architecture Diagram
 
 ```mermaid
 graph TD
-    Browser["Browser (SPA)"]
+    Browser["Browser (Vite SPA)"]
     RxDB["RxDB (IndexedDB)<br/>Local-first reactive store"]
     NestJS["NestJS (Port 3001)<br/>AuthGuard (JWT)<br/>REST controllers + Sync push/pull/stream<br/>Prisma Client"]
     DB["SQLite DB"]
@@ -75,185 +51,171 @@ graph TD
     NestJS --> DB
 ```
 
-**Key Characteristics:**
+**Key characteristics:**
 - **Local-first**: All reads from RxDB (IndexedDB); writes go local-first, then sync to server
 - **Sync protocol**: Push/pull/stream per collection with SSE real-time broadcast
-- **Auth**: JWT via `/api/token`, stored in memory, Bearer in API + sync connections
+- **Auth**: Google OIDC via `oidc-spa`, JWT stored in memory, Bearer in API + sync connections
 - **Offline support**: Reads always available from local DB; writes queue offline, sync on reconnect
-- **React Query removed** — all data fetching via RxDB reactive queries
-- **Server Actions removed** — `actions/` directory deleted
+- **Collaborative shopping**: Any household member can edit PLANNING/SHOPPING lists; COMPLETED is immutable
+- **Soft-delete**: All 6 domain models use `deleted` + `deletedAt` columns
+
+### Workspace Structure
+
+```
+grocerun/
+├── apps/
+│   ├── web/          # Vite SPA frontend (port 3000)
+│   ├── server/       # NestJS 11 backend (port 3001)
+│   ├── e2e/          # Playwright end-to-end tests
+│   └── _shared/
+│       └── dtos/     # Shared DTOs (Zod schemas)
+├── wiki/             # Canonical documentation (truth)
+│   ├── adr/          # 10 Architecture Decision Records
+│   ├── architecture/ # System architecture docs
+│   ├── rules/        # Coding standards & conventions
+│   ├── technical-design/ # Feature-level technical mechanics
+│   └── development/  # Developer guides & workflows
+├── planning/         # Work-in-progress & speculative
+│   ├── tickets/      # Active tickets, user stories, programme playbook
+│   ├── brainstorm/   # Solution exploration
+│   ├── reviews/      # Code review output
+│   └── archive/      # Completed phase docs and historical plans
+├── .opencode/        # Agent skills, commands, config
+└── AGENTS.md         # Agent guide
+```
 
 ---
 
-## Migration Journey: The Evolutive Approach
+## Migration Journey: Complete
 
-### Why "Evolutive"?
+All 5 phases of the evolutive migration are delivered:
 
-We abandoned a ground-up rewrite approach in favor of incremental migration to:
-- Keep the application functional at every step
-- Reduce risk of breaking existing features
-- Enable continuous testing and validation
-- Allow for course correction during migration
+| Phase | Status | Summary |
+|-------|--------|---------|
+| 1. Monorepo Foundation | ✅ Done | Restructured workspace, proxy, .nvmrc |
+| 2. API Proxy Layer | ✅ Done | 37 server actions → REST API with JWT |
+| 3. Client Fetch | ✅ Done | Client-side data fetching (React Query, later replaced by RxDB) |
+| 4. RxDB Local-First | ✅ Done | Offline-first with push/pull/stream sync, SSE |
+| 5. Sync Simplification | ✅ Done | 26 audit findings resolved, shared services extracted |
 
-### 5-Phase Migration Plan
+**v1.0.0 released** June 17, 2026 — 544 files changed, 10 ADRs, Docker deployment to ghcr.io.
 
-#### ✅ **Phase 1: Monorepo Foundation** (COMPLETED)
-
-**Goal:** Restructure workspace to support independent frontend and backend
-
-**What We Did:**
-- Moved legacy Next.js app to `apps/web`
-- Kept existing NestJS backend in `apps/server`
-- Deleted experimental Vite client (`apps/client`)
-- Created `.nvmrc` to lock Node.js version to 22
-- Configured Next.js reverse proxy for `/api/v1/*` → NestJS
-- Applied Prisma migrations (8 existing + 1 new "reposition" migration)
-- Fixed Google OAuth to work with new structure
-- Created comprehensive documentation ([monorepo-architecture.md](apps/web/wiki/developer-guide/monorepo-architecture.md))
-
-**Validation:**
-- ✅ Frontend accessible at http://localhost:3000
-- ✅ Backend running at http://localhost:3001
-- ✅ Google OAuth login working
-- ✅ Database operational (apps/web/dev.db)
-
-**Git Commit:** `c81a72f` on branch `feature/evolutive-architecture`  
-**Key Changes:** Monorepo restructure, feature flags, documentation organization
+Phase migration docs are archived in `planning/archive/phase-migration/`.
 
 ---
 
-#### ✅ **Phase 2: API Proxy Layer** (COMPLETED)
+## Post-1.0 Architecture Simplification Programme
 
-**Goal:** Decouple frontend from database by introducing API boundary
+The active programme is defined in [`architecture-simplification-implementation-path.md`](architecture-simplification-implementation-path.md) — a 14-ticket ordering with entry/exit gates and parallel execution waves.
 
-**What Was Done:**
-- All 37 server actions migrated from direct Prisma calls to NestJS REST API
-- Feature flag system used for incremental migration, then removed
-- API client utility created (`api-client.ts`) with Zod validation
-- JWT authentication between Next.js and NestJS via `AUTH_SECRET`
-- All NestJS controllers/services built with AuthGuard + membership verification
-- Database consolidated (NestJS owns Prisma, Next.js accesses via API)
+### Programme Graph
 
-**Branch:** `feature/phase-2-api-migration` (merged)  
-**ADRs:** 001 (API approach), 003 (JWT authentication)
+```mermaid
+graph TD
+    T64["64 Collaborative shopping ✅"]
+    T68["68 Offline window & rebase ✅"]
+    T69["69 Auth & session facade ← NEXT"]
+    T65A["65A Revocation contract"]
+    T63["63 Server ordered sync"]
+    T62["62 Account scoped RxDB"]
+    T65B["65B Durable revocation teardown"]
+    T71["71 Sync collection policy"]
+    T70["70 Remove duplicate REST writes"]
+    T72["72 REST to RxDB convergence"]
+    T48["48 Simplified SSE"]
+    T73["73 Replication safe completion"]
+    T67["67 Cross system acceptance"]
+    T66["66 Documentation reconciliation"]
 
----
+    T64 --> T63
+    T68 --> T63
+    T64 --> T69
+    T68 --> T65A
+    T69 --> T62
+    T65A --> T62
+    T62 --> T65B
+    T63 --> T71
+    T71 --> T70
+    T71 --> T72
+    T69 --> T48
+    T62 --> T48
+    T65B --> T48
+    T63 --> T48
+    T71 --> T48
+    T64 --> T73
+    T68 --> T73
+    T63 --> T73
+    T70 --> T73
+    T72 --> T73
+    T48 --> T67
+    T62 --> T67
+    T63 --> T67
+    T64 --> T67
+    T65B --> T67
+    T68 --> T67
+    T69 --> T67
+    T70 --> T67
+    T71 --> T67
+    T72 --> T67
+    T73 --> T67
+    T67 --> T66
+```
 
-#### ✅ **Phase 3: Client Fetch** (COMPLETED)
+### Programme Progress
 
-**Goal:** Replace Server Actions with client-side data fetching via React Query
+| # | Ticket | Status | Notes |
+|---|--------|--------|-------|
+| 1 | GROCERUN-64 | ✅ Done | Collaborative shopping — exclusive lock removed, review approved |
+| 2 | GROCERUN-68 | ✅ Done | Offline window & rebase policy in ADR 007 Refinements |
+| 3 | GROCERUN-69 | ← **Next** | Auth/session facade — review found 3 CRITICAL (test token leak, SSE not torn down on logout) |
+| 4 | GROCERUN-65A | — | Revocation contract (Stage A) |
+| 5 | GROCERUN-63 | — | Validated, server-ordered sync |
+| 6 | GROCERUN-62 | — | Account-scoped RxDB isolation |
+| 7 | GROCERUN-65B | — | Durable revocation teardown (Stage B) |
+| 8 | GROCERUN-71 | — | Server sync collection policy |
+| 9 | GROCERUN-70 | — | Remove duplicate REST writes |
+| 10 | GROCERUN-72 | — | REST-to-RxDB convergence |
+| 11 | GROCERUN-73 | — | Replication-safe completion |
+| 12 | GROCERUN-48 | — | Simplified SSE |
+| 13 | GROCERUN-67 | — | Cross-system acceptance |
+| 14 | GROCERUN-66 | — | Documentation reconciliation |
 
-**What Was Done:**
-- React Query (`@tanstack/react-query`) installed with 30s stale time
-- Token endpoint (`/api/token`) returns signed JWT for browser use
-- Client-side API client (`api.ts`) with Bearer auth and 401 retry
-- All 7 routes migrated to client-rendered pages with React Query hooks
-- 10 hook files: 8 queries, 18 mutations, 2 plain async functions
-- Auth middleware (`proxy.ts`) protects routes, redirects to `/login`
-- Server actions directory deleted (-1103 lines)
-- Smoke test bugs fixed: section rename, household cache invalidation, trip navigation
-- UX quick wins: list card width, autocomplete badge clarity
+### Additional Post-1.0 Work (Outside Programme)
 
-**Branch:** `feature/phase-3-client-fetch` (19 commits: `a07bd74`..`3b6d7f1`)  
-**ADRs:** 006 (auth strategy)  
-**Detailed Plan:** [PHASE-3-MIGRATION.md](PHASE-3-MIGRATION.md)
-
----
-
-#### ✅ **Phase 4: RxDB Local-First** (COMPLETED)
-
-**Goal:** Achieve Local-First architecture with offline support
-
-**What Was Done:**
-- Installed RxDB + Dexie.js (free tier) in frontend
-- Created RxDB schemas for all 6 domain models (Household, Store, Section, Item, List, ListItem)
-- Built sync endpoints on NestJS (pull/push/stream per collection)
-- Added soft-delete to all domain models (`deleted` + `deletedAt` columns)
-- Implemented SSE broadcast for real-time cross-tab sync
-- Established conflict resolution (server-wins + shopping lock + guard rails)
-- Replaced React Query hooks with RxDB reactive queries
-- Enabled offline-first reads and writes with background sync
-
-**Branch:** `feature/phase-4-rxdb` → `feature/phase-5-sync-simplification` (merged)  
-**ADRs:** 007 (Local-First strategy)  
-**Detailed Plan:** [PHASE-4-MIGRATION.md](PHASE-4-MIGRATION.md)
-
----
-
-#### 🔄 **Phase 5: Sync Simplification + Audit Fixes** (IN PROGRESS)
-
-**Goal:** Harden the sync protocol, fix domain model gaps, and reduce technical debt
-
-**What Was Done (so far):**
-
-*Phase 5a — Sync stabilization:*
-- Simplified sync invalidation — single notification path, removed duplicate RESYNC
-- Narrow subscriptions + flush debounced writes on unmount
-- Stabilized sync auth, notifications, locks, and timestamp conflicts
-- Fixed sync tombstone delivery for cascaded deletes
-- Removed dead push handlers and React Query scaffolding
-- Added `findFirst`-then-clear pattern for empty-push detection
-
-*Phase 5b — Domain model audit fixes (17 findings resolved):*
-
-| Group | Items | Status |
-|-------|-------|--------|
-| A | Unique constraints + P2002 simplification + regression tests | ✅ |
-| B | `lastPurchased` in RxDB, status enum, `createdAt` doc | ✅ |
-| C | DTO naming (`itemId`→`listItemId`), JS fallback removal, lazy-expire | ✅ |
-| D | Cascade soft-delete extraction, AccessService extraction, NotificationService | ✅ |
-| E | `ownerId` non-nullable, FK indexes, Invitation + `defaultUnit` comments | ✅ |
-
-*Extracted shared services:*
-- `shared/cascade-soft-delete.ts` — FK-safe cascade delete for Store/Household
-- `shared/access.service.ts` — `verifyStoreAccess()` / `verifyHouseholdAccess()`
-- `shared/notification.service.ts` — Fire-and-forget SSE broadcast helpers
-- `shared/shared.module.ts` — `@Global()` module registering all shared services
-
-*Schema hardening:*
-- 4 new migrations: unique constraint fix, ownerId backfill + non-nullable, FK indexes
-
-*Phase 5c — Codebase-wide audit fixes (19 findings across 5 slices):*
-
-See [codebase-audit-jun-2026.md](../reviews/2026-06-12_codebase-audit.md) for full 26-finding audit.
-
-| Slice | Domain | Commit | Net Δ | Key change |
-|-------|--------|--------|-------|------------|
-| A | Web queries | `751b39b` | -86 | `useRxQuery` hook centralizes RxDB subscription lifecycle; 8 hooks migrated |
-| B | Web mutations | `f73ef42` | +43 | `useAddItem` extracted to local-first pattern; household cleanup helpers |
-| C | Server lock | `c6d1023` | +48 | Identity fix (assignedTo uses userId not sub); shared `checkShoppingLock()` |
-| D | Server consistency | `80923ff` | -164 | Error model standardized; DTOs unified; 6 sync pull handlers deduplicated |
-| E | Cross-cutting | `a25caf8` | -15 | Form schemas derived from `@grocerun/dto`; server polish (L2-L5) |
-
-*Resolved by severity:* 7/7 HIGH, 7/11 MEDIUM, 5/8 LOW.
-
-**Branch:** `feature/phase-5-sync-simplification` (17 commits for audit fixes, ~70 total)  
-**Tests:** 15/15 pass (3 suites)  
-**Version:** `1.0.0-rc.1`  
-**Domain audit:** [domain-model-audit.md](../../planning/reviews/2026-06-10_domain-model-audit.md)  
-**Domain fix plan:** [domain-model-audit-fixes.md](2026-06-10T003629_domain-model-audit-fixes.md)  
-**Codebase audit:** [codebase-audit-jun-2026.md](../reviews/2026-06-12_codebase-audit.md)  
-**Migration Strategy:** [data-migration-strategy.md](2026-06-10T230536_data-migration-strategy.md)
+| Ticket | Branch | Status | Summary |
+|--------|--------|--------|---------|
+| GROCERUN-51 | `feat/grocerun-51-validated-config` | 🔁 Needs changes | Zod-validated config module — needs `@Injectable()` ConfigService |
+| GROCERUN-61 | `fix/sse-transport-overfetch` | 🔁 Needs changes | SSE collection-aware routing — 3 HIGH regressions found |
+| GROCERUN-14 | — | 🔲 Planned | Photo field on shopping list items (brainstorm promoted to ticket) |
 
 ---
 
-## Current Working State
+## User Story Status
 
-### Environment Setup
+| Status | Stories |
+|--------|---------|
+| ✅ Implemented | US-3 (Household Collaboration), US-6 (Responsive Shell), US-8 (Store Management) |
+| ⚠️ Partial | US-7 (Dashboard — archived lists pending), US-10 (Settings — profile/theme pending) |
+| 🔲 Planned | US-1 (Autocomplete), US-2 (Common Items), US-5 (Mobile Qty Editing), US-9 (Shopping Lifecycle) |
+| 🔲 Deferred | US-4 (In-Trip Config) |
+
+See [`user-stories/README.md`](user-stories/README.md) for details.
+
+---
+
+## Environment Setup
 
 **Node.js Version:** 22.21.1 (managed via `.nvmrc` in project root)
 
-**How to Run:**
 ```bash
 # From project root
 nvm use          # Activates Node 22.21.1
 npm install      # Install dependencies
-npm run dev      # Starts both apps via concurrently
+npm run dev      # Starts Vite SPA (:3000) + NestJS (:3001) via concurrently
+npm test         # Run all tests
+npm run lint     # Run linting
+npm run e2e:run -w e2e  # Playwright journeys (requires `npm run dev` first)
 ```
-
-This will start:
-- Next.js on http://localhost:3000 (Turbopack dev server)
-- NestJS on http://localhost:3001 (watch mode)
 
 ### Environment Variables
 
@@ -270,208 +232,74 @@ PORT=3001
 
 ### Database State
 
-**Current Database:** `apps/server/dev.db` (SQLite, owned by NestJS/Prisma)
+**Current database:** `apps/server/dev.db` (SQLite, owned by NestJS/Prisma)
 
 **Schema:** 11 models
 - Auth: User, Account, Session, VerificationToken (managed by JWT + Prisma)
 - Domain: Household, Store, Section, Item, List, ListItem, Invitation
-
-**Migrations Applied:** 14+ migrations (see `apps/server/prisma/migrations/`)
-
-**Key schema features:**
-- Soft-delete on all domain models (`deleted: Boolean @default(false)`, `deletedAt: DateTime?`)
-- Unique constraints include `deleted` column (allows same-name re-creation after soft-delete)
-- Explicit FK indexes on `storeId`, `listId`, `sectionId`, `itemId`
-- `Household.ownerId` is non-nullable (backfilled for legacy data)
 
 ---
 
 ## Key Files & Locations
 
 ### Documentation
-- [planning/tickets/](planning/tickets/) - Migration plans (this file, Phase 2-5 plans)
-- [wiki/adr/](../../wiki/adr/) - Architecture Decision Records (001-007)
-- [wiki/development/agentic-workflow.md](wiki/development/agentic-workflow.md) - AI agent SOP
+- [`planning/tickets/PROJECT-STATUS.md`](PROJECT-STATUS.md) — This file
+- [`planning/tickets/architecture-simplification-implementation-path.md`](architecture-simplification-implementation-path.md) — Active programme playbook
+- [`planning/tickets/user-stories/README.md`](user-stories/README.md) — User story index
+- [`wiki/adr/`](../../wiki/adr/) — 10 Architecture Decision Records
+- [`wiki/rules/coding-standards.md`](../../wiki/rules/coding-standards.md) — Canonical coding standards
+- [`wiki/development/agentic-workflow.md`](../../wiki/development/agentic-workflow.md) — AI agent SOP
 
-### Configuration
-- [package.json](package.json) - Root workspace configuration
-- [apps/web/package.json](apps/web/package.json) - Frontend dependencies
-- [apps/server/package.json](apps/server/package.json) - Backend dependencies
-- [apps/web/next.config.mjs](apps/web/next.config.mjs) - Next.js config (includes reverse proxy)
-- [.nvmrc](.nvmrc) - Node version lock
+### Core Code — Frontend (`apps/web/`)
+- `src/core/rxdb/` — RxDB schemas, database singleton, replication config
+- `src/core/auth/` — Auth facade (session, oidc, token-cache)
+- `src/core/lib/api.ts` — REST API client (Bearer JWT, config/admin ops)
+- `src/features/` — Feature components + local-first hooks
+- `src/components/` — Shared UI components + providers
 
-### Core Code — Frontend
-- [apps/web/src/core/rxdb/](apps/web/src/core/rxdb/) — RxDB schemas, database singleton, replication config
-- [apps/web/src/features/](apps/web/src/features/) — Feature components + local-first hooks
-- [apps/web/src/core/](apps/web/src/core/) — Auth, API client, shared utilities
-- [apps/web/src/core/lib/api.ts](apps/web/src/core/lib/api.ts) — REST API client (Bearer JWT, config/admin ops)
-- [apps/web/src/core/lib/auth-token.ts](apps/web/src/core/lib/auth-token.ts) — In-memory JWT token manager
-- [apps/web/src/components/](apps/web/src/components/) — Shared UI components + providers
-
-### Core Code — Backend
-- [apps/server/src/](apps/server/src/) — NestJS application (controllers, services, guards)
-- [apps/server/src/sync/](apps/server/src/sync/) — Sync engine (push/pull/stream + SSE broadcast)
-- [apps/server/src/sync/collections/](apps/server/src/sync/collections/) — Per-collection sync handlers
-- [apps/server/src/shared/](apps/server/src/shared/) — Extracted shared services (AccessService, CascadeSoftDelete, NotificationService)
-- [apps/server/prisma/schema.prisma](apps/server/prisma/schema.prisma) — Database schema
-- [apps/server/src/auth/auth.guard.ts](apps/server/src/auth/auth.guard.ts) — JWT validation
+### Core Code — Backend (`apps/server/`)
+- `src/sync/` — Sync engine (push/pull/stream + SSE broadcast)
+- `src/sync/collections/` — Per-collection sync handlers
+- `src/shared/` — Shared services (AccessService, CascadeSoftDelete, NotificationService)
+- `src/auth/` — JWT validation, auth guard
+- `prisma/schema.prisma` — Database schema
 
 ---
 
-## Issues Resolved (Historical)
+## Testing
 
-| # | Problem | Solution | Phase |
-|---|---------|----------|-------|
-| 1 | Node version mismatch (better-sqlite3 binary) | Created `.nvmrc` with "22", `npm rebuild` | 1 |
-| 2 | Port conflicts (Next.js + NestJS) | Next.js on 3000, NestJS on 3001, reverse proxy | 1 |
-| 3 | Google OAuth 404 | Changed proxy to only forward `/api/v1/*`, preserving NextAuth routes | 1 |
-| 4 | Database missing ("table main.Account does not exist") | Ran `npx prisma migrate dev` | 1 |
-| 5 | Database consolidation | Both apps point to `apps/server/dev.db` | 2 |
-| 6 | Client auth for API requests | Token endpoint (`/api/token`) returns JWT for browser use (ADR 006) | 3 |
+- **E2E suite**: 3 Playwright journey specs (14/14 passing, Chromium)
+- **Unit/integration**: 100+ tests across server, web, and DTO packages
+- **Testing strategy**: Vitest pyramid for domain logic + Playwright journeys for critical flows (ADR 008)
+- **CI**: `test.yml` on every PR/push, `playwright-nightly.yml` scheduled
 
 ---
 
-## Open Questions
+## ADRs
 
-### Phase 5 Remaining Work
-
-| # | Item | Status |
-|---|------|--------|
-| 1 | Deploy to staging and smoke test | ⬜ Not done (`deploy-staging.sh` exists, not yet executed) |
-| 2 | Run Playwright e2e tests | ✅ 14/14 passing (Chromium) — `npm run e2e:run -w e2e` |
-| 3 | Production data migration strategy | ✅ Implemented (see [data-migration-strategy.md](2026-06-10T230536_data-migration-strategy.md)) |
-| 4 | UI jitter reduction (Phase 5 Step 6) | ✅ Likely resolved — not reproducible after `useRxQuery` centralization and subscription narrowing. Mark resolved unless jitter surfaces in staging. |
-| 5 | Add unit tests for shared services | 🔄 Partially done — `shopping-lock.spec.ts` (8 tests) and `sync-helpers.spec.ts` (12 tests) added. `cascadeSoftDelete` covered by soft-delete smoke spec. `NotificationService` is fire-and-forget (integration candidate, not unit). `AccessService` covered by household-access spec. |
-| 6 | Dependency cleanup audit | ✅ Complete — migrated from Next.js to React SPA (Vite + TanStack Router + oidc-spa). Note: `next-themes` was incorrectly flagged; it's a framework-agnostic React library (not Next.js-specific) and remains actively used for dark/light mode. |
-| 7 | Phase 5 Step 7 (delete transitional code) | 🔄 Mostly done — dead files removed across 172-file sweep. Some transitional comments/docs may remain. |
+| # | Title | Status |
+|---|-------|--------|
+| 001 | Phase 2 API Approach | Active |
+| 002 | Evolutive Architecture | Active |
+| 003 | JWT Authentication | Active |
+| 004 | Inverted Feature Flags | Active |
+| 005 | E2E Testing with Playwright + Vitest | Superseded by 008 |
+| 006 | Phase 3 Auth Strategy | Active |
+| 007 | Phase 4 Local-First Strategy | Active (refined by GROCERUN-68) |
+| 008 | Testing Strategy Revision | Active |
+| 009 | Mobile Auth Session Restoration | Active |
+| 010 | Validated Config Module | Active |
 
 ---
 
 ## Next Steps
 
-1. **Phase 5 Step 7** — review remaining transitional comments/docs for cleanup
-2. **Production migration** — run `migrate-prod-baseline.sh` against staging (prod DB copy), validate, then prod
-4. **User stories** — US-1 (Autocomplete), US-2 (Common Items), US-5 (Mobile Quantity Editing), US-9 (Shopping Lifecycle) remain planned. US-10 (Settings) missing profile editing + additional preferences. See [user-stories/README.md](user-stories/README.md).
+1. **GROCERUN-69** — Address 3 CRITICAL review findings (test token leak, SSE teardown on logout, `as` casts)
+2. **GROCERUN-51** — Address MEDIUM review findings (injectable ConfigService, config tests)
+3. **GROCERUN-61** — Address 3 HIGH review findings (user exclusion, collection manifest gaps, heartbeat)
+4. **Programme continuation** — GROCERUN-65A → 63 → 62 → 65B → 71 → 70 → 72 → 73 → 48 → 67 → 66
+5. **Product features** — US-1 (Autocomplete), US-2 (Common Items), US-5 (Mobile Qty Editing), US-9 (Shopping Lifecycle), GROCERUN-14 (Photo field)
 
 ---
 
-## Git Repository State
-
-**Current Branch:** `feature/phase-5-sync-simplification`
-
-**Last Commit:** `5232b20` — "test: add one-command e2e runner"
-
-**Recent Activity (last 3 days, June 11-14):**
-- 18 commits on `feature/phase-5-sync-simplification`
-- 172 files changed, +8013 / -5859 lines
-- Phase 5c audit fixes: all 26 findings addressed (7 HIGH, 11 MEDIUM, 8 LOW), 19 resolved, 4 accepted as trade-offs
-- E2E test suite rebuilt: 129 Playwright specs collapsed to 3 journey specs (14/14 passing), fixtures removed, API-seeded setup
-- CI workflows added: `.github/workflows/test.yml` (PR/push), `playwright-nightly.yml` (schedule)
-- Testing strategy adapted per ADR 008 (Vitest pyramid + Playwright journeys)
-- `wiki/rules/coding-standards.md` created (8-section canonical standards)
-- New planning items: sync-overfetch analysis, testing strategy adaptation plan, UX refinement brainstorm
-
-**Branch History:**
-- `feature/evolutive-architecture` — Phase 1 + Phase 2 (merged)
-- `feature/phase-3-client-fetch` — Phase 3 (19 commits, merged)
-- `feature/phase-4-rxdb` — Phase 4 (merged into phase-5)
-- `feature/phase-5-sync-simplification` — Phase 5 (current, ~70 commits)
-
-**Working Tree:** Clean
-
----
-
-## Troubleshooting Common Issues
-
-### Dev Server Won't Start
-```bash
-# Kill any zombie processes
-fuser -k 3000/tcp
-fuser -k 3001/tcp
-
-# Rebuild native modules
-npm rebuild
-```
-
-### Prisma Client Out of Sync
-```bash
-cd apps/server
-npx prisma generate
-npx prisma migrate dev
-```
-
----
-
-## Success Metrics
-
-### Phase 1 (Complete)
-- ✅ Monorepo structure established
-- ✅ Both apps running independently
-- ✅ Google OAuth working
-- ✅ Database operational
-
-### Phase 2 (Complete)
-- ✅ API client utility created
-- ✅ All domains have NestJS endpoints
-- ✅ All Server Actions use API (no direct Prisma)
-- ✅ UI functionality unchanged
-- ✅ Database consolidated to apps/server
-
-### Phase 3 (Complete)
-- ✅ React Query integrated
-- ✅ All data fetching client-side
-- ✅ Loading states & error handling implemented
-- ✅ Auth middleware protecting all routes
-- ✅ Server actions deleted
-
-### Phase 4 (Complete)
-- ✅ RxDB integrated with Dexie.js
-- ✅ Local-first reads working (all 6 collections)
-- ✅ Offline writes with background sync
-- ✅ Sync protocol implemented (push/pull/stream)
-- ✅ SSE real-time broadcast working
-- ✅ Soft-delete on all domain models
-- ✅ Conflict resolution working (server-wins)
-
-### Phase 5 (In Progress)
-- ✅ Sync invalidation simplified (single path)
-- ✅ Tombstone delivery for cascaded deletes
-- ✅ Domain model audit: 17/17 findings resolved (Phase 5b)
-- ✅ Shared services extracted (Access, Cascade, Notify, ShoppingLock)
-- ✅ Schema hardening (non-null ownerId, FK indexes)
-- ✅ Codebase audit: 19/26 findings resolved across 5 slices (Phase 5c)
-- ✅ `useRxQuery` centralized hook (8 query hooks migrated, -86 lines)
-- ✅ `useAddItem` local-first pattern (no misleading REST wrapper)
-- ✅ Shopping lock identity fix (`userId` not `sub`) + single `checkShoppingLock()`
-- ✅ Sync pull handlers deduplicated (6 handlers → 2 helpers, -164 lines)
-- ✅ Form schemas derived from shared `@grocerun/dto` schemas
-- ✅ E2E test suite rebuilt: 14/14 passing (3 journey specs), fixtures removed
-- ✅ CI workflows added (`test.yml` on PR, `playwright-nightly.yml` on schedule)
-- ✅ Testing strategy adapted per ADR 008 (Vitest pyramid + Playwright journeys)
-- ✅ `wiki/rules/coding-standards.md` created (8-section canonical standards)
-- ✅ Dependency cleanup migration complete (Next.js → Vite + TanStack Router + oidc-spa)
-- ✅ Shared services unit tests: `shopping-lock.spec.ts` (8 tests), `sync-helpers.spec.ts` (12 tests)
-- ✅ UI jitter resolved — not reproducible after `useRxQuery` centralization and narrowed subscriptions (user-verified)
-- ✅ `next-themes` confirmed not a Next.js dependency — framework-agnostic React library for dark/light mode, actively used
-- ✅ Auth session persistence improved — `sessionRestorationMethod: "full page redirect"` avoids doomed iframe silent-login
-- ✅ PWA support added — `manifest.json` + meta tags for installable app experience (Android WebAPK, iOS standalone)
-- [x] Deploy to staging — rc.4 image built and pushed to ghcr.io
-- [x] Data migration strategy implemented — `migrate-prod-baseline.sh` with `prisma migrate deploy`, entrypoint switched, verified against prod DB copy
-
----
-
-## Contact & Context
-
-**Last Updated:** June 14, 2026  
-**Current Phase:** Phase 5 — Sync Simplification + Codebase Audit Fixes (nearing end)  
-**Tests:** 109/109 passing (10 server specs)  
-**Documentation:** All documentation in `wiki/`
-
-For details on specific phases:
-- [PHASE-2-MIGRATION.md](PHASE-2-MIGRATION.md) — Phase 2 migration checklist
-- [PHASE-3-MIGRATION.md](PHASE-3-MIGRATION.md) — Phase 3 migration plan and decisions
-- [PHASE-4-MIGRATION.md](PHASE-4-MIGRATION.md) — Phase 4 migration plan and decision gates
-- [PHASE-5-SIMPLIFICATION.md](PHASE-5-SIMPLIFICATION.md) — Phase 5 sync simplification plan
-- [2026-06-10T003629_domain-model-audit-fixes.md](2026-06-10T003629_domain-model-audit-fixes.md) — Domain model audit fix plan
-- [2026-06-10T230536_data-migration-strategy.md](2026-06-10T230536_data-migration-strategy.md) — Production migration strategy
-- [../adr/](../adr/) — Architecture Decision Records (001-007)
+**Last Updated:** August 12, 2026

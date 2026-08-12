@@ -74,11 +74,16 @@ export function useRxMutation<TPatch>(
     }
 
     if (mode === "remove") {
+      // SAFETY: doc is a valid RxDB document returned by col.findOne().exec() above;
+      // the unknown cast bridges the generic RxCollection type to the document API.
       await (doc as unknown as RxCollectionDoc).remove()
     } else {
       if (!derivePatch) {
         throw new Error("derivePatch is required for mode 'patch'")
       }
+      // SAFETY: doc is a valid RxDB document from col.findOne().exec() above;
+      // casts to Record<string, unknown> for patch derivation and back to RxCollectionDoc
+      // for incrementalPatch — both are guaranteed by the RxDB document interface.
       const patch = {
         ...derivePatch(variables, doc as unknown as Record<string, unknown>),
         updatedAt: new Date().toISOString(),

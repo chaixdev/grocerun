@@ -31,4 +31,4 @@ export { requireAuth } from './guard'
 export { useAuth } from './use-auth'
 // Internal but available through the barrel for the app shell and session layer.
 export { bootstrapOidc, getOidc, OidcInitializationGate } from './oidc'
-export { isTokenFresh } from './token-cache'
+export { isTokenFresh, getTokenDiagnostics } from './token-cache'

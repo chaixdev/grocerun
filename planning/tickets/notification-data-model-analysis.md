@@ -1,5 +1,10 @@
 # Ticket Analysis: GROCERUN-32 — Notification data model + server API + sync
 
+> **Status:** Superseded by [notification-data-model.md](notification-data-model.md)
+>
+> This analysis was a precursor to the full ticket. The accepted contract and
+> implementation plan are in the ticket file. Retained for historical context.
+
 ## Clarity Assessment
 
 | Dimension | Assessment | Verdict |

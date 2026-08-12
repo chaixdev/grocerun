@@ -16,7 +16,7 @@ For work-in-progress (phase plans, user stories, brainstorm, reviews), see `plan
 - [003 - JWT Authentication](adr/003-jwt-authentication.md)
 - [004 - Inverted Feature Flags for Phase 2](adr/004-inverted-feature-flags.md)
 - [005 - E2E Testing](adr/005-e2e-testing.md)
-- [005 - Testing Tool Evaluation](adr/005-testing-tool-evaluation.md)
+- [005b - Testing Tool Evaluation](adr/005b-testing-tool-evaluation.md)
 - [006 - Phase 3 Auth Strategy](adr/006-phase3-auth-strategy.md)
 - [007 - Phase 4 Local-First Strategy](adr/007-phase4-local-first-strategy.md)
 

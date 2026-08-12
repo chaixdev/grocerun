@@ -4,7 +4,8 @@
 
 Always read these first when resuming work:
 
-- `planning/tickets/PROJECT-STATUS.md` — Current phase, completed work, open questions, next steps
+- `planning/tickets/PROJECT-STATUS.md` — Current state, completed work, open questions, next steps
+- `planning/tickets/architecture-simplification-implementation-path.md` — Active programme playbook (GROCERUN-48/62–73)
 - `planning/tickets/user-stories/README.md` — User story index with implementation status
 - `wiki/rules/coding-standards.md` — Canonical coding standards (read before any implementation)
 
@@ -14,8 +15,8 @@ Always read these first when resuming work:
 # Quick start
 nvm use                          # Node 22 (from .nvmrc)
 npm install                      # Install dependencies
-npm run dev                      # Start both apps (Next.js :3000, NestJS :3001)
-npm test                         # Run all tests (server 89 + web 23 + dto 51)
+npm run dev                      # Start both apps (Vite SPA :3000, NestJS :3001)
+npm test                         # Run all tests (server + web + dto)
 npm run lint                     # Run linting
 npm run e2e:run -w e2e           # Run Playwright journeys (requires `npm run dev` first)
 ```
@@ -81,6 +82,6 @@ grocerun/
 - Monorepo: runnable apps must not import from each other (use `apps/_shared/dtos/`)
 - All API boundaries must have Zod validation
 - Soft-delete for all domain models — Prisma queries must filter `deleted: false`
-- Auth: JWT via `/api/token`, stored in memory, Bearer in API client
-- Phase 4 active: RxDB for local-first shopping, React Query still serving config/admin data
+- Auth: Google OIDC via `oidc-spa`, JWT via `/api/token`, stored in memory, Bearer in API client
+- Local-first: all reads from RxDB (IndexedDB); writes go local-first, then sync to server
 - `strict: true` in all `tsconfig.json` — no implicit nulls
