@@ -11,7 +11,9 @@
 |---|--------|--------|-----------|-------|
 | 1 | GROCERUN-64 | Done | 2026-08-05 | Collaborative shopping; review: ✅ Approve with nits |
 | 2 | GROCERUN-68 | Done | 2026-08-05 | Offline window policy in ADR 007 Refinements; GROCERUN-63/62/60 updated |
-| 3 | GROCERUN-69 | ← **Next** | — | Auth/session facade |
+| 3 | GROCERUN-69 | Done | 2026-08-12 | Auth/session facade; review fixes applied (F3 SAFETY comments, F5 JWT dedup, F16 stores nav) |
+| 4 | GROCERUN-65A | ← **Next** | — | Revocation contract (Stage A) — destroy-on-shrink rule doc started |
+| 5 | GROCERUN-63 | In progress | — | Validated sync — branch `feature/grocerun-63-validated-sync`, 4 commits; review found 1 HIGH (failing test) + 2 MEDIUM |
 
 ## Purpose
 
