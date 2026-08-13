@@ -13,7 +13,7 @@
 | 2 | GROCERUN-68 | Done | 2026-08-05 | Offline window policy in ADR 007 Refinements; GROCERUN-63/62/60 updated |
 | 3 | GROCERUN-69 | Done | 2026-08-12 | Auth/session facade; review fixes applied (F3 SAFETY comments, F5 JWT dedup, F16 stores nav) |
 | 4 | GROCERUN-65A | Done | 2026-08-06 | Revocation contract — destroy-on-shrink rule documented in rxdb-sync-protocol.md § Database Lifecycle. No code changes. |
-| 5 | GROCERUN-63 | In progress | — | Validated sync — branch `feature/grocerun-63-validated-sync`, 4 commits; review found 1 HIGH (failing test) + 2 MEDIUM |
+| 5 | GROCERUN-63 | Done | 2026-08-13 | Validated sync — Zod validation, server-authoritative timestamps, typed conflict reasons, toast for LIST_COMPLETED/MEMBERSHIP_REVOKED. All review findings resolved. |
 | 6 | GROCERUN-65B | Blocked | — | Durable revocation teardown — blocked by GROCERUN-62 (account-scoped RxDB) |
 
 ## Purpose
