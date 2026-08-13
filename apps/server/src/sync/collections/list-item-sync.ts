@@ -10,7 +10,7 @@
  */
 
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
 import { Prisma } from '../../generated/prisma/client';
 import { SyncPushListItemSchema } from '@grocerun/dto';
 import { SyncDeps } from '../sync-deps';
@@ -53,7 +53,7 @@ export async function pushListItems(
     const { newDocumentState, assumedMasterState } = row;
 
     // Validate document fields against the collection-specific schema
-    let doc: { id: string; listId: string; itemId: string; isChecked: boolean; quantity: number; unit?: string | null; purchasedQuantity?: number | null; updatedAt: string; _deleted?: boolean };
+    let doc: z.infer<typeof SyncPushListItemSchema>;
     try {
       doc = SyncPushListItemSchema.strict().parse(newDocumentState);
     } catch (err) {

@@ -24,6 +24,7 @@ import {
   agent,
   db,
   seedBaseFixtures,
+  seedSecondMember,
   clearDomainData,
   waitForAppReady,
   TEST_USER_ID,
@@ -51,6 +52,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await clearDomainData(db(app));
   const fixtures = await seedBaseFixtures(db(app));
+  await seedSecondMember(db(app));
   householdId = fixtures.householdId;
   const storeRes = await agent(app)
     .post('/stores')

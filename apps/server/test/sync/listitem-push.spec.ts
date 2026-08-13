@@ -253,7 +253,7 @@ describe('ListItem push — soft-delete', () => {
       .send([
         {
           newDocumentState: {
-             id: itemId,
+            id: itemId,
             listId,
             itemId: catalogItemId,
             _deleted: true,
@@ -307,7 +307,7 @@ describe('ListItem push — restore via pre-create check', () => {
       .send([
         {
           newDocumentState: {
-             id: oldId,
+            id: oldId,
             listId,
             itemId: catalogItemId,
             _deleted: true,
