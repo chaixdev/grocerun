@@ -17,6 +17,7 @@ import { wrappedValidateZSchemaStorage } from 'rxdb/plugins/validate-z-schema'
 import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie'
 import { replicateRxCollection, RxReplicationState } from 'rxdb/plugins/replication'
 import { Subject } from 'rxjs'
+import { toast } from 'sonner'
 import { invalidateSession, getAccessToken, refreshAccessToken, getStreamUrl, onSessionChange, getTokenDiagnostics } from '@/core/auth'
 import { emitDiagnostic } from '../diagnostics/event-bus'
 import {
@@ -464,9 +465,25 @@ function startPullReplication<DocType, Checkpoint extends { id: string; updatedA
                 throw new Error(`Sync push failed: ${res.status}`)
               }
 
-              // SAFETY: res.ok was verified above (line 455); the push endpoint returns the server's conflict rows in the array shape RxDB's push handler expects
-              const conflicts = (await res.json()) as WithDeleted<DocType>[]
-              emitDiagnostic({ type: 'push', collection: collectionName, status: res.status, rowCount: rows.length, conflictCount: conflicts.length, durationMs: Date.now() - t0, at: t0 })
+const rawConflicts: Array<Record<string, unknown>> = await res.json()
+              // SAFETY: Server response is trusted — our own API returns SyncDocument[]
+              // which is compatible with WithDeleted<DocType>[].
+              // _conflict_reason is a server-only diagnostic field not declared in
+              // RxDB schemas — strip it before the cast so it never reaches RxDB.
+              const conflicts: WithDeleted<DocType>[] = rawConflicts.map(({ _conflict_reason, ...doc }) => doc) as WithDeleted<DocType>[]
+              const conflictCount = conflicts.length
+              for (const c of rawConflicts) {
+                const reason = String(c._conflict_reason ?? '')
+                if (reason) {
+                  console.warn(`[RxDB] push conflict: ${collectionName}/${String(c.id)} reason=${reason}`)
+                  if (reason === 'LIST_COMPLETED') {
+                    toast.error('This list has been completed and can no longer be modified.')
+                  } else if (reason === 'MEMBERSHIP_REVOKED') {
+                    toast.error('You no longer have access to this store. Your local data will be refreshed.')
+                  }
+                }
+              }
+              emitDiagnostic({ type: 'push', collection: collectionName, status: res.status, rowCount: rows.length, conflictCount, durationMs: Date.now() - t0, at: t0 })
               return conflicts
             },
           },

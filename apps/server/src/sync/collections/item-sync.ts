@@ -8,7 +8,9 @@
  */
 
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { z, ZodError } from 'zod';
 import { Prisma } from '../../generated/prisma/client';
+import { SyncPushItemSchema } from '@grocerun/dto';
 import { SyncDeps } from '../sync-deps';
 import {
   PullResponse,
@@ -16,6 +18,7 @@ import {
   PushResponse,
   SyncCheckpoint,
   SyncDocument,
+  withConflictReason,
 } from '../sync.types';
 import { pullByAccess } from '../sync-helpers';
 
@@ -45,13 +48,26 @@ export async function pushItems(
 
   for (const row of rows) {
     const { newDocumentState, assumedMasterState } = row;
-    const id = newDocumentState.id as string;
-    const storeId = newDocumentState.storeId as string;
-    const note = normalizeNote(newDocumentState.note);
 
-    if (!storeId) {
-      throw new BadRequestException(`Missing storeId in document ${id}`);
+    // Validate document fields against the collection-specific schema
+    let doc: z.infer<typeof SyncPushItemSchema>;
+    try {
+      doc = SyncPushItemSchema.strict().parse(newDocumentState);
+    } catch (err) {
+      if (err instanceof ZodError) {
+        throw new BadRequestException({
+          statusCode: 400,
+          code: 'INVALID_PUSH_DOCUMENT',
+          message: 'Invalid item push document',
+          issues: err.issues,
+        });
+      }
+      throw err;
     }
+
+    const id = doc.id;
+    const storeId = doc.storeId;
+    const note = normalizeNote(doc.note);
 
     try {
       await deps.verifyStoreAccess(storeId, userId);
@@ -59,7 +75,7 @@ export async function pushItems(
       if (err instanceof ForbiddenException) {
         // User no longer has access to this store (e.g. left the household).
         // Return a tombstone conflict so RxDB stops retrying this row.
-        conflicts.push({ id, updatedAt: new Date().toISOString(), _deleted: true });
+        conflicts.push(withConflictReason({ id, updatedAt: new Date().toISOString(), _deleted: true }, 'MEMBERSHIP_REVOKED'));
         continue;
       }
       throw err;
@@ -71,12 +87,12 @@ export async function pushItems(
       const assumedAt = new Date(assumedMasterState.updatedAt as string).getTime();
       const actualAt = current.updatedAt.getTime();
       if (assumedAt !== actualAt) {
-        conflicts.push(itemToSyncDoc(current));
+        conflicts.push(withConflictReason(itemToSyncDoc(current), 'CONCURRENT_EDIT'));
         continue;
       }
     }
 
-    if (newDocumentState._deleted) {
+    if (doc._deleted) {
       if (current && !current.deleted) {
         await deps.prisma.item.update({
           where: { id },
@@ -84,58 +100,50 @@ export async function pushItems(
         });
       }
     } else if (current) {
-      // Pin updatedAt to what the client sent so assumedMasterState
-      // comparison on the next push doesn't false-conflict against
-      // Prisma's @updatedAt (which would use server time otherwise).
-      const clientUpdatedAt = newDocumentState.updatedAt;
-      const updatedAt = typeof clientUpdatedAt === 'string'
-        ? new Date(clientUpdatedAt)
-        : new Date();
-
+      // updatedAt is server-authoritative — never trust the client-supplied
+      // timestamp on writes.
       await deps.prisma.item.update({
         where: { id },
         data: {
-          name: newDocumentState.name as string,
-          sectionId: newDocumentState.sectionId as string | null,
-          defaultUnit: newDocumentState.defaultUnit as string | null,
+          name: doc.name,
+          sectionId: doc.sectionId ?? null,
+          defaultUnit: doc.defaultUnit ?? null,
           note,
           deleted: false,
           deletedAt: null,
-          updatedAt,
+          updatedAt: new Date(),
         },
       });
     } else {
-      const clientUpdatedAt = newDocumentState.updatedAt;
-      const updatedAt = typeof clientUpdatedAt === 'string'
-        ? new Date(clientUpdatedAt)
-        : new Date();
-
-      // Check for soft-deleted row to restore
+      // Check for soft-deleted row to restore (same natural key, different PK).
+      // This is a conflict, not success: the canonical row exists under a
+      // different ID, and the client must reconcile or risk a ghost document.
       const softDeleted = await deps.prisma.item.findFirst({
-        where: { storeId, name: newDocumentState.name as string, deleted: true },
+        where: { storeId, name: doc.name, deleted: true },
       });
       if (softDeleted) {
-        await deps.prisma.item.update({
+        const restored = await deps.prisma.item.update({
           where: { id: softDeleted.id },
           data: {
-            name: newDocumentState.name as string,
-            sectionId: newDocumentState.sectionId as string | null,
-            defaultUnit: newDocumentState.defaultUnit as string | null,
+            name: doc.name,
+            sectionId: doc.sectionId ?? null,
+            defaultUnit: doc.defaultUnit ?? null,
             note,
             deleted: false,
             deletedAt: null,
-            updatedAt,
+            updatedAt: new Date(),
           },
         });
+        conflicts.push(withConflictReason(itemToSyncDoc(restored), 'DUPLICATE'));
         continue;
       }
 
       // Check for active duplicate
       const activeDuplicate = await deps.prisma.item.findFirst({
-        where: { storeId, name: newDocumentState.name as string, deleted: false },
+        where: { storeId, name: doc.name, deleted: false },
       });
       if (activeDuplicate) {
-        conflicts.push(itemToSyncDoc(activeDuplicate));
+        conflicts.push(withConflictReason(itemToSyncDoc(activeDuplicate), 'DUPLICATE'));
         continue;
       }
 
@@ -144,21 +152,21 @@ export async function pushItems(
         await deps.prisma.item.create({
           data: {
             id,
-            name: newDocumentState.name as string,
+            name: doc.name,
             storeId,
-            sectionId: newDocumentState.sectionId as string | null,
-            defaultUnit: newDocumentState.defaultUnit as string | null,
+            sectionId: doc.sectionId ?? null,
+            defaultUnit: doc.defaultUnit ?? null,
             note,
-            updatedAt,
+            updatedAt: new Date(),
           },
         });
       } catch (err) {
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
           const existing = await deps.prisma.item.findFirst({
-            where: { storeId, name: newDocumentState.name as string },
+            where: { storeId, name: doc.name },
           });
           if (existing) {
-            conflicts.push(itemToSyncDoc(existing));
+            conflicts.push(withConflictReason(itemToSyncDoc(existing), 'DUPLICATE'));
             continue;
           }
         }
@@ -182,6 +190,7 @@ function itemToSyncDoc(row: {
   defaultUnit: string | null;
   note: string | null;
   purchaseCount: number;
+  createdAt: Date;
   lastPurchased: Date | null;
   updatedAt: Date;
   deleted: boolean;
@@ -194,6 +203,7 @@ function itemToSyncDoc(row: {
     ...(row.defaultUnit ? { defaultUnit: row.defaultUnit } : {}),
     ...(row.note ? { note: row.note } : {}),
     purchaseCount: row.purchaseCount,
+    createdAt: row.createdAt.toISOString(),
     ...(row.lastPurchased ? { lastPurchased: row.lastPurchased.toISOString() } : {}),
     updatedAt: row.updatedAt.toISOString(),
     _deleted: row.deleted,

@@ -128,8 +128,10 @@ describe('Item: soft-delete → push restores via pre-create check', () => {
       ])
       .expect(200);
 
-    // No conflicts — the push was accepted
-    expect(pushRes.body).toEqual([]);
+    // Push returns DUPLICATE conflict for the restored row — the canonical
+    // entity exists under the old ID, and the client must reconcile.
+    expect(pushRes.body).toHaveLength(1);
+    expect(pushRes.body[0]._conflict_reason).toBe('DUPLICATE');
 
     // The OLD item was restored (not a new row)
     const oldItem = await db(app).item.findUnique({ where: { id: itemId } });
@@ -219,8 +221,10 @@ describe('ListItem: soft-delete → push restores via pre-create check', () => {
       ])
       .expect(200);
 
-    // No conflicts — push accepted
-    expect(pushRes.body).toEqual([]);
+    // Push returns DUPLICATE conflict for the restored row — the canonical
+    // entity exists under the old ID, and the client must reconcile.
+    expect(pushRes.body).toHaveLength(1);
+    expect(pushRes.body[0]._conflict_reason).toBe('DUPLICATE');
 
     // The OLD listItem was restored
     const oldLI = await db(app).listItem.findUnique({ where: { id: listItemId } });

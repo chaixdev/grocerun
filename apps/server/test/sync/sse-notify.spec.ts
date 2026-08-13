@@ -24,9 +24,11 @@ import {
   agent,
   db,
   seedBaseFixtures,
+  seedSecondMember,
   clearDomainData,
   waitForAppReady,
   TEST_USER_ID,
+  TEST_USER_ID_2,
 } from '../helpers';
 import { SseBroadcastService } from '../../src/sync/sse-broadcast.service';
 
@@ -50,6 +52,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await clearDomainData(db(app));
   const fixtures = await seedBaseFixtures(db(app));
+  await seedSecondMember(db(app));
   householdId = fixtures.householdId;
   const storeRes = await agent(app)
     .post('/stores')
@@ -90,10 +93,10 @@ describe('sync push broadcast', () => {
       .expect(200);
 
     await vi.waitFor(() => expect(notifySpy).toHaveBeenCalled());
-    expect(notifySpy).toHaveBeenCalledWith(
-      [TEST_USER_ID],
-      { collections: ['item'], reason: 'item.push' },
-    );
+    const [userIds, payload] = notifySpy.mock.calls[0] as [string[], unknown];
+    expect(userIds).toContain(TEST_USER_ID);
+    expect(userIds).toContain(TEST_USER_ID_2);
+    expect(payload).toMatchObject({ collections: ['item'], reason: 'item.push' });
   });
 });
 

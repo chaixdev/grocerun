@@ -31,3 +31,15 @@ export interface PushRow {
 // Push response: array of conflicting master states.
 // Empty array = all rows accepted.
 export type PushResponse = SyncDocument[];
+
+export type ConflictReason =
+  | 'LIST_COMPLETED'
+  | 'MEMBERSHIP_REVOKED'
+  | 'CONCURRENT_EDIT'
+  | 'DELETED'
+  | 'DUPLICATE';
+
+/** Attach a typed conflict reason to a SyncDocument. */
+export function withConflictReason(doc: SyncDocument, reason: ConflictReason): SyncDocument {
+  return { ...doc, _conflict_reason: reason };
+}

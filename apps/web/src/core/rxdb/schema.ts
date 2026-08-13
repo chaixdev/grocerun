@@ -69,6 +69,7 @@ export type ItemDocType = {
   note?: string
   purchaseCount: number
   lastPurchased?: string // ISO-8601 — when this item was last purchased
+  createdAt: string // ISO-8601 — server-authoritative creation timestamp
   updatedAt: string // ISO-8601
 }
 
@@ -107,13 +108,18 @@ export const itemSchema: RxJsonSchema<ItemDocType> = {
       format: 'date-time',
       maxLength: 30,
     },
+    createdAt: {
+      type: 'string',
+      format: 'date-time',
+      maxLength: 30,
+    },
     updatedAt: {
       type: 'string',
       format: 'date-time',
       maxLength: 30,
     },
   },
-  required: ['id', 'name', 'storeId', 'purchaseCount', 'updatedAt'],
+  required: ['id', 'name', 'storeId', 'purchaseCount', 'createdAt', 'updatedAt'],
   indexes: ['storeId', 'updatedAt'],
 }
 

@@ -276,7 +276,8 @@ describe('Item push — restore via pre-create check', () => {
       ])
       .expect(200);
 
-    expect(pushRes.body).toEqual([]);
+    expect(pushRes.body).toHaveLength(1);
+    expect(pushRes.body[0]._conflict_reason).toBe('DUPLICATE');
 
     // Old row restored
     const restored = await db(app).item.findUnique({ where: { id: oldId } });
@@ -335,6 +336,7 @@ describe('Item push — duplicate conflict', () => {
     const conflict = pushRes.body[0];
     expect(conflict.id).toBe(firstId);
     expect(conflict._deleted).toBe(false);
+    expect(conflict._conflict_reason).toBe('DUPLICATE');
   });
 });
 
@@ -387,6 +389,7 @@ describe('Item push — store access denial', () => {
     // Should return tombstone conflict (ForbiddenException caught and converted)
     expect(pushRes.body).toHaveLength(1);
     expect(pushRes.body[0]._deleted).toBe(true);
+    expect(pushRes.body[0]._conflict_reason).toBe('MEMBERSHIP_REVOKED');
   });
 });
 
@@ -433,6 +436,7 @@ describe('Item push — assumedMasterState conflict', () => {
 
     expect(pushRes.body).toHaveLength(1);
     expect(pushRes.body[0].id).toBe(itemId);
+    expect(pushRes.body[0]._conflict_reason).toBe('CONCURRENT_EDIT');
 
     // DB should NOT have changed
     const item = await db(app).item.findUnique({ where: { id: itemId } });

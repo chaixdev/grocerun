@@ -75,6 +75,7 @@ export function useAddItem(config?: AddItemConfig) {
         ...(data.sectionId ? { sectionId: data.sectionId } : {}),
         ...(data.unit ? { defaultUnit: data.unit } : {}),
         purchaseCount: 0,
+        createdAt: now,
         updatedAt: now,
       })
     } else if (data.unit && data.unit !== item.defaultUnit) {
