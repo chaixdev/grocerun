@@ -114,11 +114,11 @@ The active programme is defined in [`architecture-simplification-implementation-
 graph TD
     T64["64 Collaborative shopping ✅"]
     T68["68 Offline window & rebase ✅"]
-    T69["69 Auth & session facade ← NEXT"]
-    T65A["65A Revocation contract"]
-    T63["63 Server ordered sync"]
-    T62["62 Account scoped RxDB"]
-    T65B["65B Durable revocation teardown"]
+    T69["69 Auth & session facade ✅"]
+    T65A["65A Revocation contract ✅"]
+    T63["63 Server ordered sync ✅"]
+    T62["62 Account scoped RxDB ← NEXT"]
+    T65B["65B Durable revocation teardown ⛔"]
     T71["71 Sync collection policy"]
     T70["70 Remove duplicate REST writes"]
     T72["72 REST to RxDB convergence"]
@@ -167,11 +167,11 @@ graph TD
 |---|--------|--------|-------|
 | 1 | GROCERUN-64 | ✅ Done | Collaborative shopping — exclusive lock removed, review approved |
 | 2 | GROCERUN-68 | ✅ Done | Offline window & rebase policy in ADR 007 Refinements |
-| 3 | GROCERUN-69 | ← **Next** | Auth/session facade — review found 3 CRITICAL (test token leak, SSE not torn down on logout) |
-| 4 | GROCERUN-65A | — | Revocation contract (Stage A) |
-| 5 | GROCERUN-63 | — | Validated, server-ordered sync |
-| 6 | GROCERUN-62 | — | Account-scoped RxDB isolation |
-| 7 | GROCERUN-65B | — | Durable revocation teardown (Stage B) |
+| 3 | GROCERUN-69 | ✅ Done | Auth/session facade — 3 CRITICAL review findings resolved, merged |
+| 4 | GROCERUN-65A | ✅ Done | Revocation contract (Stage A) — destroy-on-shrink rule documented, no code |
+| 5 | GROCERUN-63 | ✅ Done | Validated, server-ordered sync — Zod validation, server timestamps, typed conflicts |
+| 6 | GROCERUN-62 | ← **Next** | Account-scoped RxDB isolation — plan written (`grocerun-62-account-scoped-rxdb.md`) |
+| 7 | GROCERUN-65B | ⛔ Blocked | Durable revocation teardown (Stage B) — blocked by GROCERUN-62 |
 | 8 | GROCERUN-71 | — | Server sync collection policy |
 | 9 | GROCERUN-70 | — | Remove duplicate REST writes |
 | 10 | GROCERUN-72 | — | REST-to-RxDB convergence |
@@ -294,12 +294,12 @@ PORT=3001
 
 ## Next Steps
 
-1. **GROCERUN-69** — Address 3 CRITICAL review findings (test token leak, SSE teardown on logout, `as` casts)
+1. **GROCERUN-62** — Implement account-scoped RxDB isolation (plan written, next in programme)
 2. **GROCERUN-51** — Address MEDIUM review findings (injectable ConfigService, config tests)
 3. **GROCERUN-61** — Address 3 HIGH review findings (user exclusion, collection manifest gaps, heartbeat)
-4. **Programme continuation** — GROCERUN-65A → 63 → 62 → 65B → 71 → 70 → 72 → 73 → 48 → 67 → 66
+4. **Programme continuation** — GROCERUN-62 → 65B → 71 → 70 → 72 → 73 → 48 → 67 → 66
 5. **Product features** — US-1 (Autocomplete), US-2 (Common Items), US-5 (Mobile Qty Editing), US-9 (Shopping Lifecycle), GROCERUN-14 (Photo field)
 
 ---
 
-**Last Updated:** August 12, 2026
+**Last Updated:** August 19, 2026

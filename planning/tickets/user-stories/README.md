@@ -32,7 +32,7 @@ This directory contains consolidated user stories for Grocerun, migrated from th
 ## Recent Changes
 
 - **GROCERUN-64 (Aug 2026):** Exclusive shopping lock removed — any household member can now edit PLANNING/SHOPPING lists. US-9 (Shopping Lifecycle) should reflect collaborative editing semantics when implemented.
-- **GROCERUN-69 (Aug 2026):** Auth consolidation under `core/auth/` facade — may affect US-10 (Settings) profile editing scope. Review found 3 CRITICAL issues, not yet merged.
+- **GROCERUN-69 (Aug 2026):** Auth consolidation under `core/auth/` facade — merged. May affect US-10 (Settings) profile editing scope. The 3 CRITICAL review findings were resolved before merge.
 
 ## Related Documentation
 
@@ -43,4 +43,4 @@ This directory contains consolidated user stories for Grocerun, migrated from th
 
 ---
 
-**Last Updated:** August 12, 2026
+**Last Updated:** August 19, 2026

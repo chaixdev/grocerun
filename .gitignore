@@ -68,3 +68,10 @@ job-logs.txt
 # opencode pilot harness state
 .opencode/pilot-banner.txt
 .opencode/pilot-state.json
+
+# tooling state
+.scannerwork/
+.serena/
+
+# local OpenCode agent model config
+config.json
