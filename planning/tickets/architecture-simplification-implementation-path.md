@@ -14,7 +14,8 @@
 | 3 | GROCERUN-69 | Done | 2026-08-12 | Auth/session facade; review fixes applied (F3 SAFETY comments, F5 JWT dedup, F16 stores nav) |
 | 4 | GROCERUN-65A | Done | 2026-08-06 | Revocation contract — destroy-on-shrink rule documented in rxdb-sync-protocol.md § Database Lifecycle. No code changes. |
 | 5 | GROCERUN-63 | Done | 2026-08-13 | Validated sync — Zod validation, server-authoritative timestamps, typed conflict reasons, toast for LIST_COMPLETED/MEMBERSHIP_REVOKED. All review findings resolved. |
-| 6 | GROCERUN-65B | Blocked | — | Durable revocation teardown — blocked by GROCERUN-62 (account-scoped RxDB) |
+| 6 | GROCERUN-62 | Done | 2026-08-20 | Account-scoped RxDB — per-account database naming, teardown-on-switch, e2e isolation test green |
+| 7 | GROCERUN-65B | Ready | — | Durable revocation teardown — unblocked by GROCERUN-62 |
 
 ## Purpose
 

@@ -1,6 +1,6 @@
 # Ticket: GROCERUN-62 — Isolate RxDB data by authenticated account
 
-**Status:** planned
+**Status:** done
 **Source:** Plane ticket `GROCERUN-62`, playbook `architecture-simplification-implementation-path.md`, destroy-on-shrink contract in `wiki/technical-design/rxdb-sync-protocol.md § Database Lifecycle`
 
 ## Outcome

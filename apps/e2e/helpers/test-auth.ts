@@ -105,9 +105,27 @@ VALUES (${sqlString(householdId)}, ${sqlString(userId)});
  * Idempotent — safe to call before each run.
  */
 function truncateAll(): void {
-  const tables = ['Section', 'Store', 'Household', 'User'];
+  // Delete in reverse dependency order so FK constraints are satisfied.
+  // Cascade relations (Store→Section/Item/List, List→ListItem, Item→ListItem)
+  // would handle some of this, but Prisma's implicit M2M junction
+  // (_HouseholdToUser) and Invitation use Restrict by default — they must
+  // be deleted before their parent rows.
+  const tables = [
+    'ListItem',
+    'List',
+    'Item',
+    'Section',
+    'Store',
+    'Invitation',
+    'Account',
+    'Session',
+    'VerificationToken',
+    '_HouseholdToUser',
+    'Household',
+    'User',
+  ];
   for (const table of tables) {
-    executeSql(`DELETE FROM ${table};`, 'truncation');
+    executeSql(`DELETE FROM ${table};`, `truncation:${table}`);
   }
 }
 

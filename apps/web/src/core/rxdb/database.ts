@@ -1,7 +1,7 @@
 /**
  * RxDB database singleton for Phase 4 local-first architecture.
  *
- * - One database per browser session, created lazily on first use.
+ * - One database per authenticated account (`grocerun-{accountKey}-v9`), created lazily on first use; switching accounts tears the old database down and builds the new one.
  * - Uses Dexie (IndexedDB) as the storage adapter.
  * - Wires Section replication against /api/v1/sync/section/{pull,push,stream}.
  * - Auth tokens are fetched via oidc-spa (getOidc).
@@ -18,7 +18,7 @@ import { getRxStorageDexie } from 'rxdb/plugins/storage-dexie'
 import { replicateRxCollection, RxReplicationState } from 'rxdb/plugins/replication'
 import { Subject } from 'rxjs'
 import { toast } from 'sonner'
-import { invalidateSession, getAccessToken, refreshAccessToken, getStreamUrl, onSessionChange, getTokenDiagnostics } from '@/core/auth'
+import { invalidateSession, getAccessToken, refreshAccessToken, getStreamUrl, onSessionChange, getTokenDiagnostics, getAccountKey } from '@/core/auth'
 import { emitDiagnostic } from '../diagnostics/event-bus'
 import {
   sectionSchema,
@@ -41,7 +41,9 @@ import {
 // onSessionChange is a plain Set-based listener (not React), so a module-level
 // subscription is safe. 'account-changed' needs no handling here: use-auth.ts
 // triggers a full page reload on account change, which destroys the RxDB
-// instance naturally.
+// instance naturally. A defensive no-reload switch path also lives in
+// getRxDb(), which closes and discards the previous account's database if the
+// account key changes without a reload.
 
 type ActiveReplication = {
   awaitInSync: () => Promise<unknown>
@@ -122,25 +124,76 @@ export type GrocerunDatabase = RxDatabase<GrocerunCollections>
 // ---------------------------------------------------------------------------
 
 let dbPromise: Promise<GrocerunDatabase> | null = null
-const RXDB_NAME = 'grocerun-v9'
+let currentDbName: string | null = null
 let sharedSyncStreamOpened = false
 let periodicResyncTimer: ReturnType<typeof setInterval> | null = null
 let visibilityListenerAdded = false
 let sharedSyncEventSource: EventSource | null = null
 
-export function getRxDb(): Promise<GrocerunDatabase> {
-  if (!dbPromise) {
-    dbPromise = initDatabase().catch((err) => {
-      // Clear the cached promise so the next call retries instead of
-      // returning the same rejected promise forever.
-      dbPromise = null
-      throw err
-    })
+/**
+ * Derive the account-scoped RxDB database name (GROCERUN-62).
+ *
+ * `accountKey` is the OIDC `sub` claim — an opaque, URL-safe identifier, so
+ * it is used verbatim. If a provider ever emits path-hostile characters,
+ * encode/hash at this one helper; callers must not carry that concern.
+ */
+export function accountScopedDbName(accountKey: string): string {
+  return `grocerun-${accountKey}-v9`
+}
+
+/**
+ * Resolve the database name for the currently authenticated account.
+ * Throws when there is no authenticated account — every `getRxDb()` /
+ * `resetRxDb()` caller runs behind `requireAuth` or in an authenticated
+ * hook, so a null key is a programming bug, not a supported unauthenticated
+ * path.
+ */
+function resolveCurrentDbName(): string {
+  const accountKey = getAccountKey()
+  if (!accountKey) {
+    throw new Error('[RxDB] Cannot resolve database name: no authenticated account key')
   }
+  return accountScopedDbName(accountKey)
+}
+
+export function getRxDb(): Promise<GrocerunDatabase> {
+  const name = resolveCurrentDbName()
+
+  // Fast path: the cached promise already targets this account's database.
+  if (dbPromise && currentDbName === name) {
+    return dbPromise
+  }
+
+  // New account scope (first open, or a no-reload account switch). Tear down
+  // the previous scope before opening the new one so stale rows, checkpoints,
+  // and queued writes never cross accounts. The old database is left in
+  // IndexedDB (orphaned-database cleanup is a separate follow-up) but is
+  // closed and discarded from the singleton.
+  const previousPromise = dbPromise
+  currentDbName = name
+  dbPromise = (async () => {
+    teardownSyncInfrastructure()
+    sharedPullStreams.clear()
+    if (previousPromise) {
+      const previous = await previousPromise.catch(() => null)
+      if (previous) await previous.close()
+    }
+    return initDatabase(name)
+  })().catch((err) => {
+    // Clear the cached promise so the next call retries instead of
+    // returning the same rejected promise forever.
+    dbPromise = null
+    currentDbName = null
+    throw err
+  })
   return dbPromise
 }
 
 export async function resetRxDb(): Promise<void> {
+  // Resolve the name first so an unauthenticated caller fails fast before
+  // any destructive teardown.
+  const name = resolveCurrentDbName()
+
   teardownSyncInfrastructure()
   sharedPullStreams.clear()
 
@@ -152,12 +205,13 @@ export async function resetRxDb(): Promise<void> {
   }
 
   dbPromise = null
-  await removeRxDatabase(RXDB_NAME, getStorage())
+  currentDbName = null
+  await removeRxDatabase(name, getStorage())
 }
 
-async function initDatabase(): Promise<GrocerunDatabase> {
+async function initDatabase(name: string): Promise<GrocerunDatabase> {
   const db: GrocerunDatabase = await createRxDatabase<GrocerunCollections>({
-    name: RXDB_NAME,
+    name,
     storage: getStorage(),
     // ignoreDuplicate only allowed in dev-mode; in production RxDB enforces
     // a single instance per name (React StrictMode double-invocation is not
