@@ -2,85 +2,61 @@
 
 ## Sources of Truth
 
-Always read these first when resuming work:
+Read these first when orienting or planning work:
 
-- `planning/tickets/PROJECT-STATUS.md` — Current state, completed work, open questions, next steps
-- `planning/tickets/architecture-simplification-implementation-path.md` — Active programme playbook (GROCERUN-48/62–73)
-- `planning/tickets/user-stories/README.md` — User story index with implementation status
-- `wiki/rules/coding-standards.md` — Canonical coding standards (read before any implementation)
+- `docs/README.md` — Canonical engineering documentation taxonomy (`adr/`, `constraints/`, `functional-requirements/`, `technical-design/`, `diagrams/`, `external/`, `glossary.md`)
+- `docs/methodology.md` — Active 6-step SDDLC workflow, gates, and commit boundaries
+- `specs/README.md` — Per-task workspace layout (`specs/<YYYYMMDD>-<slug>/`)
+- `specs/BACKLOG.md` — Unstarted work items and active programme sequencing
+
+## Documentation Boundary (`docs/` vs `wiki/` vs `specs/`)
+
+| Root | Purpose & Audience | Rule |
+|---|---|---|
+| `docs/` | **Internal engineering truth** (developers & coding agents) | Promoted via Step 5 (`docs-promote`) + `docs-reviewer` |
+| `wiki/` | **External-facing guides** (end users & self-hosters: `app-features.md`, `self-hosting.md`) | Never put ADRs, coding rules, or technical designs here; updated via Step 5 when UI flows or Docker/env setup change |
+| `specs/` | **Per-task workspaces & backlog** (`spec.md`, `plan.md`, `code-review.md`, `BACKLOG.md`) | Task material only; never cited as canonical system truth |
+
+Coding conventions live in `.opencode/skills/coding-standards/` (loaded per touched concern track), not in `docs/` or `wiki/`.
 
 ## Build, Test, Run
 
 ```bash
-# Quick start
 nvm use                          # Node 22 (from .nvmrc)
-npm install                      # Install dependencies
-npm run dev                      # Start both apps (Vite SPA :3000, NestJS :3001)
-npm test                         # Run all tests (server + web + dto)
-npm run lint                     # Run linting
-npm run e2e:run -w e2e           # Run Playwright journeys (requires `npm run dev` first)
+npm install                      # Install workspace dependencies
+npm run dev                      # Start Vite SPA (:3000) + NestJS API (:3001)
+npm run lint                     # ESLint across workspaces (runs in CI)
+npm run typecheck                # tsc --noEmit across workspaces
+npm test                         # Vitest unit/integration suites: server + web + @grocerun/dto (runs in CI)
+npm run build                    # Build all packages
+npm run e2e:run -w e2e           # Playwright E2E journeys (local-only; requires `npm run dev` first)
 ```
 
-See `.opencode/skills/repo-dev-commands/SKILL.md` for full command reference.
+## Subagent Roster & Workflow Skills
 
-## Documentation Routing
+- Use `.opencode/skills/orchestrator/SKILL.md` for SDDLC step routing across `@explorer`, `@librarian`, `@fixer`, `@designer` (UI/UX), `@oracle`, and the read-only reviewers in `.opencode/agents/` (`plan-reviewer`, `code-reviewer`, `docs-reviewer` — falling back to `@oracle` if restricted by global plugin config).
+- Never commit, push, or merge from subagents. `git push` and remote changes are off-limits.
 
-| If you are writing... | Put it in... | Naming convention |
-|----------------------|-------------|-------------------|
-| An architectural decision | `wiki/adr/` | `NNN-short-title.md` (numbered) |
-| A coding rule or convention | `wiki/rules/` | `topic-slug.md` |
-| A feature-level technical design | `wiki/technical-design/` | `topic-slug.md` |
-| A developer guide | `wiki/development/` | `topic-slug.md` |
-| A work ticket/plan | `planning/tickets/` | Descriptive slug or phase name |
-| Speculative solution exploration | `planning/brainstorm/` | `YYYY-MM-DDTHHMM_topic-slug.md` |
+## Project Layout
 
-**Promotion path:** `planning/brainstorm/` → `planning/tickets/` → `wiki/adr|technical-design|rules/`
-
-Only canonical, accepted truth lives in `wiki/`. Everything in-progress or speculative
-lives in `planning/`.
-
-## Mandatory Skills
-
-When delegating implementation or review tasks, always load:
-
-- `grocerun-coding-style` — Concern track → rule file mapping
-- `grocerun-knowledge-sources` — Project documentation pointers
-
-The deep reviewer automatically loads both.
-
-## Agent Architecture
-
-### Skills (`.opencode/skills/`)
-- `grocerun-coding-style` — Navigator from concern tracks to coding standards sections
-- `grocerun-knowledge-sources` — Project docs, tech stack, key files
-- `grocerun-doc-writer` — Produces wiki docs following folder README templates; Mermaid-only diagrams
-- `repo-dev-commands` — Development commands reference
-- `grocerun-deep-reviewer` — 4-phase parallel code review methodology
-
-### Commands (`.opencode/commands/`)
-- `/grocerun-review` — Deep review of current branch against main
-
-## Project Architecture
-
-```
+```text
 grocerun/
 ├── apps/
-│   ├── web/          # Vite SPA frontend (port 3000)
-│   ├── server/       # NestJS 11 backend (port 3001)
-│   ├── e2e/          # Playwright end-to-end tests
-│   └── _shared/
-│       └── dtos/     # Shared DTOs (Zod schemas)
-├── wiki/             # Canonical documentation (truth)
-├── planning/         # Work-in-progress and speculative
-├── .opencode/        # Agent configurations
-└── AGENTS.md         # This file
+│   ├── web/              # Vite 6 + React 19 + TanStack Router + RxDB/Dexie SPA (:3000)
+│   ├── server/           # NestJS 11 + Prisma 7 + SQLite API + SSE (:3001)
+│   ├── e2e/              # Playwright E2E journeys
+│   └── _shared/dtos/     # Shared Zod schemas (@grocerun/dto)
+├── docs/                 # Canonical engineering truth
+├── wiki/                 # External-facing user & self-hosting guides
+├── specs/                # Per-task SDDLC workspaces + BACKLOG.md
+├── deploy/               # Deployment & local OIDC compose manifests
+└── .opencode/            # OpenCode V2 agents & SDDLC skills
 ```
 
-## Key Constraints
+## Key Invariants
 
-- Monorepo: runnable apps must not import from each other (use `apps/_shared/dtos/`)
-- All API boundaries must have Zod validation
-- Soft-delete for all domain models — Prisma queries must filter `deleted: false`
-- Auth: Google OIDC via `oidc-spa`, JWT via `/api/token`, stored in memory, Bearer in API client
-- Local-first: all reads from RxDB (IndexedDB); writes go local-first, then sync to server
-- `strict: true` in all `tsconfig.json` — no implicit nulls
+- Monorepo boundary: runnable apps never import from each other (shared contracts live in `apps/_shared/dtos/` as `@grocerun/dto`).
+- All API boundaries validate with Zod; `strict: true` in every `tsconfig.json`.
+- Soft-delete on domain models (`Household`, `Store`, `Section`, `Item`, `List`, `ListItem`) — Prisma queries filter `deleted: false` (`Invitation` uses status lifecycle instead).
+- Auth: OIDC via `oidc-spa` (`@/core/auth` facade on web; `AuthGuard` + JWKS on server); Bearer tokens in memory with bounded mobile restoration cache.
+- Local-first: UI reads from RxDB (`grocerun-{accountKey}-v9`); `item` and `listItem` push/pull via RxDB sync; `household`, `store`, `section`, `list` mutate via REST and pull via RxDB + SSE resync.

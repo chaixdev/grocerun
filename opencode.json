@@ -7,10 +7,12 @@
     },
     "bash": {
       "git push*": "deny",
-      "git remote set-url *": "deny"
+      "git remote *": "deny"
     },
-    "external_directory": {
-      "/Users/chaitanya/projects/grocerun-workspace/grocerun/planning/**": "allow"
+    "task": {
+      "plan-reviewer": "allow",
+      "code-reviewer": "allow",
+      "docs-reviewer": "allow"
     }
   }
 }
