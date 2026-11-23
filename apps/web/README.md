@@ -18,13 +18,7 @@ Grocerun transforms chaotic grocery runs into organized, efficient trips. It lev
 
 ### Self-Hosting (Docker)
 
-The easiest way to run Grocerun is with Docker Compose.
-
-1.  Download the [docker-compose.prod.yml](docker-compose.prod.yml).
-2.  Configure your `.env` file.
-3.  Run `docker compose up -d`.
-
-See the **[Deployment Guide](DEPLOY.md)** for full instructions.
+Run Grocerun as a single Docker container (NestJS API + Vite SPA + SQLite) with Google or any OIDC provider. See the **[Self-Hosting Guide](../../wiki/deployment/self-hosting.md)** for Compose examples, environment variables, and backup instructions.
 
 ### Development
 
