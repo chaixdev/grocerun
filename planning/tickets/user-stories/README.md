@@ -36,7 +36,6 @@ This directory contains consolidated user stories for Grocerun, migrated from th
 
 ## Related Documentation
 
-- [Test Scenarios (Archived)](../../archive/test-scenarios.md) - Historical E2E test definitions (superseded by ADR 008)
 - [Product Evolution Spec](../product-evolution-spec.md) - Overall product roadmap
 - [Architecture Simplification Path](../architecture-simplification-implementation-path.md) - Active programme playbook
 - [Project Status](../PROJECT-STATUS.md) - Current project state

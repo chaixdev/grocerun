@@ -9,7 +9,8 @@ to the server and supporting multiple household members.
 - Server-authoritative persistence and authorization.
 - Multi-device and multi-user convergence through sync.
 - Simple conflict behavior that is understandable and testable.
-- Shopping-mode locking to avoid competing edits during an active trip.
+- Collaborative shopping across household members (`PLANNING` and `SHOPPING`
+  lists remain editable; `COMPLETED` lists are immutable).
 
 ## Local and Server Responsibilities
 
@@ -81,7 +82,7 @@ graph LR
   LocalWrite["Local RxDB write"] --> PushRows["Push rows with assumed master state"]
   PushRows --> PushEndpoint["POST sync collection push"]
   PushEndpoint --> AuthGuard["AuthGuard validates token"]
-  AuthGuard --> DomainChecks["Membership and shopping lock checks"]
+  AuthGuard --> DomainChecks["Membership and list-status checks"]
   DomainChecks --> Accepted["Accepted write persisted"]
   DomainChecks --> Conflict["Conflict master state returned"]
   Accepted --> Broadcast["SSE notifies affected users"]
@@ -96,7 +97,7 @@ protocol.
 Important conflict sources:
 
 - missing household/store/list access
-- shopping lock violations
+- edits targeting `COMPLETED` lists
 - stale or deleted parent records
 - unique constraints involving soft-delete state
 
@@ -136,10 +137,10 @@ Server-side authorization is mandatory for both REST and sync endpoints.
 
 ```mermaid
 stateDiagram-v2
-  PLANNING --> SHOPPING : "start shopping assigns lock holder"
+  PLANNING --> SHOPPING : "start shopping"
   SHOPPING --> COMPLETED : "complete trip"
   SHOPPING --> PLANNING : "cancel shopping"
-  SHOPPING --> SHOPPING : "lock holder edits active trip"
+  SHOPPING --> SHOPPING : "startShopping is idempotent; household members edit collaboratively"
 ```
 
 Shopping lists have a lifecycle:
@@ -148,11 +149,10 @@ Shopping lists have a lifecycle:
 2. `SHOPPING`
 3. `COMPLETED`
 
-When a list is in `SHOPPING`, `assignedTo` stores the Google OIDC subject of the
-lock holder. The frontend can compare this value against the current auth
-subject without needing the internal database user ID.
-
-Shopping lock checks must be enforced consistently across REST and sync paths.
+Shopping is collaborative: any household member can edit `PLANNING` or `SHOPPING`
+lists (and push `listItem` changes via RxDB sync). Once a list transitions to
+`COMPLETED`, it becomes immutable. Store membership and `COMPLETED` immutability
+must be enforced consistently across REST and sync paths.
 
 ## Offline and Reconnect Behavior
 
@@ -168,7 +168,6 @@ Shopping lock checks must be enforced consistently across REST and sync paths.
 - Client schemas: `apps/web/src/core/rxdb/schema.ts`
 - Server sync controller: `apps/server/src/sync/sync.controller.ts`
 - Server sync service: `apps/server/src/sync/sync.service.ts`
-- Shopping lock helper: `apps/server/src/shared/shopping-lock.ts`
 - Prisma schema: `apps/server/prisma/schema.prisma`
 
 ## Relevant Decisions and Rules

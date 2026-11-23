@@ -135,4 +135,4 @@ undocumented.
 - [NestJS conventions](../rules/nestjs.md) — the constructor-injection norm this ADR scopes a deviation from
 - `apps/server/src/config.ts` — the validated config module
 - `apps/server/test/config.spec.ts` — schema + formatter unit tests
-- [GROCERUN-51 review](../../planning/reviews/2026-08-03_review_feat-grocerun-51-validated-config.md) — finding GROCERUN-51-01 raised this question
+- `2026-08-03_review_feat-grocerun-51-validated-config.md` (retired to git history) — finding GROCERUN-51-01 raised this question

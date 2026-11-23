@@ -16,7 +16,7 @@ Grocerun monorepo.
 - **Shared code lives in `apps/_shared/`.** Currently `apps/_shared/dtos/`
   — Zod schemas and inferred types consumed by both client and server.
 - **Cross-cutting server code in `shared/`:** `AccessService`,
-  `NotificationService`, shopping-lock, cascade-delete. These are
+  `SseSyncBroadcastService`, `SseBroadcastService`, cascade-delete. These are
   internal to the server app.
 
 ## Package Structure
@@ -80,8 +80,8 @@ or speculative lives in `planning/`. Never put speculative designs in
   rather than relative paths like `../../_shared/dtos/src`. This ensures
   the dependency graph is explicit and resolvable by tooling.
 - **Server feature modules hoarding cross-cutting logic.** A concern
-  needed by multiple server modules (e.g., access control, notifications,
-  shopping-lock) must be lifted to `apps/server/src/shared/` rather than
+  needed by multiple server modules (e.g., access control, SSE broadcast,
+  cascade soft-delete) must be lifted to `apps/server/src/shared/` rather than
   living in a single feature module and being imported laterally.
 - **Frontend feature modules with app-wide utilities.** Shared frontend
   concerns (auth, config, API client, RxDB setup) belong in
@@ -99,17 +99,16 @@ or speculative lives in `planning/`. Never put speculative designs in
 - **Build config:** `apps/_shared/dtos/tsconfig.json` (Lines 1-19) — Strict TypeScript, outputs `dist/`.
 
 ### Server Shared Code (`apps/server/src/shared/`)
-- **AccessService:** `apps/server/src/shared/access.service.ts` (Lines 1-82) — `verifyStoreAccess()`, `verifyHouseholdAccess()`, `assertShoppingLock()`.
-- **Cascade soft-delete:** `apps/server/src/shared/cascade-soft-delete.ts` (Lines 1-42) — Recursive soft-delete helper for Prisma relations.
-- **NotificationService:** `apps/server/src/shared/notification.service.ts` (Lines 1-41) — In-app notification broadcast.
-- **Shopping lock:** `apps/server/src/shared/shopping-lock.ts` (Lines 1-22) — Shopping list exclusive-lock logic.
-- **Shared module:** `apps/server/src/shared/shared.module.ts` (Lines 1-12) — `@Global()` module registering and exporting `AccessService`, `NotificationService`, `PrismaService`, `SseBroadcastService`.
+- **AccessService:** `apps/server/src/shared/access.service.ts` — `verifyStoreAccess()`, `verifyHouseholdAccess()`.
+- **Cascade soft-delete:** `apps/server/src/shared/cascade-soft-delete.ts` — Recursive soft-delete helper for Prisma relations.
+- **SSE sync broadcast:** `apps/server/src/shared/sse-sync-broadcast.service.ts` + `apps/server/src/sync/sse-broadcast.service.ts` — Scoped SSE change notifications.
+- **Shared module:** `apps/server/src/shared/shared.module.ts` — `@Global()` module registering and exporting `AccessService`, `CascadeSoftDelete`, `PrismaService`, `SseBroadcastService`, and `SseSyncBroadcastService`.
 
 ### Web Shared Code (`apps/web/src/core/`)
-- **Auth layer:** `apps/web/src/core/auth/` — OIDC (`oidc.ts`), session (`session.ts`), guard (`guard.ts`), token cache (`token-cache.ts`).
+- **Auth layer:** `apps/web/src/core/auth/` — OIDC (`oidc.ts`), session (`session.ts`), React hook (`use-auth.ts`), guard (`guard.ts`), token cache (`token-cache.ts`), public barrel (`index.ts`).
 - **Config:** `apps/web/src/core/config/` — App configuration and navigation structure.
 - **Diagnostics:** `apps/web/src/core/diagnostics/event-bus.ts` — Client-side event bus.
-- **Lib:** `apps/web/src/core/lib/` — API client (`api.ts`), debounce (`debounce.ts`), time utilities (`time.ts`), React Query / RxDB hooks (`useMutation.ts`, `useRxMutation.ts`, `useRxQuery.ts`).
+- **Lib:** `apps/web/src/core/lib/` — API client (`api.ts`), debounce (`debounce.ts`), time utilities (`time.ts`), RxDB hooks (`useRxMutation.ts`, `useRxQuery.ts`).
 - **RxDB:** `apps/web/src/core/rxdb/` — Database setup (`database.ts`), schema (`schema.ts`), household cleanup (`household-cleanup.ts`).
 
 ### Path Aliases

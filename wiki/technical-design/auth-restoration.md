@@ -25,13 +25,14 @@ between login, logout, and token refresh.
 - The `bootstrapOidc` configuration: Google OIDC issuer, `sessionRestorationMethod:
   "full page redirect"`, `__unsafe_useIdTokenAsAccessToken: true`.
 - The `OidcInitializationGate` and test-mode mock OIDC bootstrap.
-- The `session.ts` facade: the single consumer-facing API that wraps `useOidc()`
-  and token-cache read/write.
+- The `@/core/auth` facade (`index.ts`): `useAuth()` (`use-auth.ts`) as the sole
+  React consumer of `useOidc()`, and `session.ts` as the imperative API wrapping
+  `getOidc()` and token-cache read/write.
 - The `token-cache.ts` implementation: `localStorage` keys, freshness checks,
   fallback flag, and the 30-second logout re-seed block.
-- The route guard (`guard.ts`) that combines live session + cached token checks.
-- The `AuthenticatedShell` logic: retry fallback flag consumption and session
-  persistence on successful login.
+- The route guard (`guard.ts`, `requireAuth()`) that combines live session +
+  cached token checks.
+- The `AuthenticatedShell` logic using `useAuth()` in `__root.tsx`.
 
 ### Out of scope / non-goals
 
@@ -41,7 +42,7 @@ between login, logout, and token refresh.
   request. That logic lives in `apps/server/src/shared/auth-guard.ts` and is not
   covered here.
 - **Sync handler token refresh**: The RxDB sync layer calls
-  `refreshAppAccessToken()` on 401 responses. That flow is documented in
+  `refreshAccessToken()` on 401 responses. That flow is documented in
   [`wiki/technical-design/rxdb-sync-protocol.md`](./rxdb-sync-protocol.md).
 - **E2E test token setup**: Playwright injects `sessionStorage.__grocerun_test_token__`
   via `page.addInitScript()`. That is a testing concern, not part of the auth
@@ -64,8 +65,8 @@ stateDiagram-v2
     BOOT --> CACHED : OIDC restoration failed<br/>& fallback flag consumed<br/>& cached token exists
     BOOT --> BOOT : fallback retry<br/>(shouldRetry = true)
 
-    LIVE --> LIVE : getAppAccessToken()<br/>→ writeCachedAuth()
-    LIVE --> LOGOUT : clearAppAuth()
+    LIVE --> LIVE : getAccessToken()<br/>→ writeCachedAuth()
+    LIVE --> LOGOUT : logout()
     LIVE --> CACHED : page reload + OIDC<br/>restoration failed +<br/>cached token available
 
     CACHED --> LIVE : next successful OIDC<br/>session restoration
@@ -92,12 +93,11 @@ stateDiagram-v2
 |------|----|---------|-----------|
 | `UNINIT` | `BOOT` | `bootstrapOidc()` called in `__root.tsx` | None |
 | `BOOT` | `LIVE` | `oidc-spa` completes full-page redirect successfully | `oidc.isUserLoggedIn === true` |
-| `BOOT` | `CACHED` | Restoration failed; `consumeAuthFallbackFlag()` returns `true`; `readCachedAuth()` returns non-null | `shouldRetry` state in `AuthenticatedShell` |
-| `BOOT` | `BOOT` (retry) | Restoration failed; fallback flag consumed but no cached token | `shouldRetry === true` causes `PageLoading` re-render |
-| `LIVE` | `CACHED` | Page reload → OIDC restoration fails; cached token exists from previous `persistLiveOidcSession()` | Same as `BOOT → CACHED` |
-| `LIVE` | `LOGOUT` | `clearAppAuth()` → `beginAuthLogout()` | User-initiated logout |
+| `BOOT` | `CACHED` | Restoration failed; `readCachedAuth()` returns non-null | `isAuthenticated()` |
+| `LIVE` | `CACHED` | Page reload → OIDC restoration fails; cached token exists from previous `persistLiveSession()` | Same as `BOOT → CACHED` |
+| `LIVE` | `LOGOUT` | `logout()` → `beginAuthLogout()` | User-initiated logout |
 | `CACHED` | `LIVE` | Next page reload → OIDC restoration succeeds | `oidc.isUserLoggedIn === true` |
-| `CACHED` | `[*]` | Cached token expired → `readCachedAuth()` returns `null`; no OIDC session; no retry flag | `expiresAt <= Date.now() + 60_000` |
+| `CACHED` | `[*]` | Cached token expired → `readCachedAuth()` returns `null`; no OIDC session | `expiresAt <= Date.now() + 60_000` |
 | `LOGOUT` | `[*]` | 30-second re-seed block expires | `Date.now() - startedAt > AUTH_LOGOUT_RESEED_BLOCK_MS` |
 
 ## Call Sequence
@@ -118,7 +118,6 @@ sequenceDiagram
     alt Test mode detected
         Root->>OIDC: bootstrapOidc({<br/>  implementation: "mock",<br/>  isUserInitiallyLoggedIn: true<br/>})
         Note over OIDC: Returns mock OIDC utilities<br/>No network calls to Google
-        OIDC-->>Root: useOidc() → { isUserLoggedIn: true }
         Root->>Root: Render TestShell (bypasses OidcInitializationGate)
     else Real mode
         Root->>Root: OidcInitializationGate renders<br/>with PageLoading fallback
@@ -126,27 +125,21 @@ sequenceDiagram
 
         alt Restoration succeeds
             Google-->>OIDC: Session restored
-            OIDC-->>Root: isUserLoggedIn = true
+            OIDC-->>Root: useAuth() sees isUserLoggedIn = true
             Root->>Cache: markAuthFallbackAvailable()
-            Root->>Root: persistLiveOidcSession()<br/>→ writeCachedAuth()
+            Root->>Root: persistLiveSession()<br/>→ writeCachedAuth()
             Root->>Root: Render AuthenticatedShell
         else Restoration fails (mobile / 3PC / network)
             Google-->>OIDC: Redirect failed
-            OIDC-->>Root: isUserLoggedIn = false
-
-            Root->>Cache: consumeAuthFallbackFlag()
-            alt Flag consumed & cached token exists
-                Cache-->>Root: readCachedAuth() → { accessToken, ... }
+            OIDC-->>Root: useAuth() sees isUserLoggedIn = false
+            alt Cached token exists
+                Cache-->>Root: readCachedAuth() / getCachedUser() → cached user
                 Root->>Root: Render AuthenticatedShell with cachedUser
                 Note over Root: API calls use cached token<br/>OIDC will retry on next load
-            else Flag consumed & no cached token
-                Cache-->>Root: readCachedAuth() → null
-                Root->>Root: shouldRetry = true<br/>Render PageLoading again
-                Note over Root: Next page load = full retry cycle
-            else Flag not consumed (already used)
-                Cache-->>Root: consumeAuthFallbackFlag() → false
-                Root->>Root: shouldRetry = false<br/>Render AuthenticatedShell with null user
-                Note over Root: User sees logged-out state<br/>will be redirected to /login by route guards
+            else No cached token
+                Cache-->>Root: getCachedUser() → null
+                Root->>Root: Render AuthenticatedShell (isAuthenticated = false)
+                Note over Root: Route guard requireAuth() redirects to /login
             end
         end
     end
@@ -161,7 +154,7 @@ sequenceDiagram
     participant OIDC as oidc-spa
     participant Cache as token-cache.ts
 
-    Consumer->>Session: getAppAccessToken()
+    Consumer->>Session: getAccessToken()
     Session->>OIDC: await getOidc()
 
     alt oidc.isUserLoggedIn
@@ -186,7 +179,7 @@ sequenceDiagram
     participant OIDC as oidc-spa
     participant Cache as token-cache.ts
 
-    Consumer->>Session: refreshAppAccessToken()
+    Consumer->>Session: refreshAccessToken()
     Session->>OIDC: await getOidc()
 
     alt oidc.isUserLoggedIn
@@ -204,13 +197,13 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-    participant Consumer as UI / useLogout
+    participant Consumer as UI / useAuth().logout
     participant Session as session.ts
     participant Cache as token-cache.ts
     participant OIDC as oidc-spa
     participant Page as Next page load
 
-    Consumer->>Session: clearAppAuth()
+    Consumer->>Session: logout()
     Session->>Cache: beginAuthLogout()
     Cache->>Cache: clearCachedAuth()<br/>removeItem(AUTH_FALLBACK_KEY)
     Cache->>Cache: setItem(AUTH_LOGOUT_IN_PROGRESS_KEY,<br/>  Date.now())
@@ -232,13 +225,15 @@ graph TB
     subgraph Client["Web Client (browser)"]
         subgraph UI["UI Layer"]
             Root["__root.tsx<br/>bootstrapOidc + OidcInitializationGate<br/>+ AuthenticatedShell"]
-            Guards["guard.ts<br/>enforceAppLogin()"]
-            Hooks["React hooks / components<br/>useOidc() via session.ts only"]
+            Guards["guard.ts<br/>requireAuth()"]
+            Hooks["React hooks / components<br/>useAuth() via @/core/auth only"]
         end
 
         subgraph AuthCore["Auth Core"]
-            OIDC["oidc.ts<br/>bootstrapOidc / useOidc / getOidc<br/>OidcInitializationGate"]
-            Session["session.ts<br/>get/refresh/persist/clear<br/>SINGLE consumer API"]
+            Facade["index.ts<br/>public auth barrel"]
+            UseAuth["use-auth.ts<br/>useAuth() (sole useOidc consumer)"]
+            OIDC["oidc.ts<br/>bootstrapOidc / getOidc<br/>OidcInitializationGate"]
+            Session["session.ts<br/>getAccessToken / refreshAccessToken<br/>isAuthenticated / logout"]
             TokenCache["token-cache.ts<br/>localStorage read/write<br/>freshness + logout guards"]
         end
 
@@ -248,19 +243,23 @@ graph TB
         end
 
         subgraph Consumers["Token Consumers"]
-            APIClient["fetch / axios<br/>Bearer header"]
+            APIClient["api.ts<br/>Bearer header"]
             Sync["RxDB sync handlers<br/>pull / push"]
         end
 
-        UI --> Session
-        UI --> OIDC
-        OIDC --> Session
+        UI --> Facade
+        Facade --> UseAuth
+        Facade --> Session
+        Facade --> Guards
+        UseAuth --> OIDC
+        UseAuth --> Session
+        UseAuth --> TokenCache
         Session --> TokenCache
         Session --> OIDC
         TokenCache --> LS
-        UI --> Guards
         Guards --> Session
-        Consumers --> Session
+        Guards --> OIDC
+        Consumers --> Facade
     end
 
     subgraph External["External"]
@@ -274,21 +273,24 @@ graph TB
 
 ### Boundary rules
 
-1. **Single consumer-facing API**: Every piece of code that needs an access token or
-   auth state calls `session.ts` — never `useOidc()` directly. This ensures the
-   cache write/read logic is consistently applied.
+1. **Single consumer-facing auth facade (`@/core/auth`)**: React components call
+   `useAuth()` (`use-auth.ts`) and imperative code (`api.ts`, `database.ts`,
+   `guard.ts`) calls `session.ts` — never `useOidc()` directly. `use-auth.ts`
+   is the sole React consumer of `useOidc()`, and `index.ts` deliberately does
+   not re-export `useOidc`.
 
 2. **OIDC owns the live session; token-cache owns the fallback**. `oidc-spa` manages
    the Google OIDC session in memory. The token-cache is purely a bounded fallback
    — it never initiates login, never refreshes tokens, and never triggers logout.
 
 3. **Session facade never exposes cache internals**. Consumers receive `string | null`
-   from `getAppAccessToken()` and have no knowledge of `localStorage`, fallback flags,
+   from `getAccessToken()` and have no knowledge of `localStorage`, fallback flags,
    or logout blocks.
 
-4. **Route guards are dual-source**. `hasAppAuth()` checks both `oidc.isUserLoggedIn`
-   and `readCachedAuth()`, so routes guarded by `enforceAppLogin()` remain accessible
-   during cached fallback.
+4. **Route guards are dual-source**. `requireAuth()` checks `isAuthenticated()`
+   (test token or fresh `readCachedAuth()`), and falls back to `getOidc()`
+   (`oidc.isUserLoggedIn`) for the fresh post-login window before
+   `persistLiveSession()` writes the cache.
 
 5. **Test mode bypasses all of the above**. When `sessionStorage.__grocerun_test_token__`
    is set, `bootstrapOidc` receives `implementation: "mock"` and
@@ -341,13 +343,14 @@ export type AppAuthUser = {
 
 | Function | Returns | Behaviour |
 |----------|---------|-----------|
-| `getCachedAppUser()` | `AppAuthUser \| null` | Delegates to `getCachedUser()` (token-cache) |
-| `hasAppAuth()` | `Promise<boolean>` | `oidc.isUserLoggedIn \|\| readCachedAuth() !== null` |
-| `getAppAccessToken()` | `Promise<string \| null>` | Live token from oidc if logged in → caches; else cached token |
-| `refreshAppAccessToken()` | `Promise<string \| null>` | `oidc.renewTokens()` → re-cache; null if not logged in |
-| `persistLiveOidcSession()` | `Promise<void>` | Snapshots current OIDC session to localStorage cache |
-| `clearAppAuth()` | `void` | `beginAuthLogout()` — clears cache, sets 30s block |
-| `clearInvalidAppAuth()` | `void` | `clearCachedAuth()` only — used on 401 from sync |
+| `isAuthenticated()` | `boolean` | Sync check: test token present OR `readCachedAuth() !== null` |
+| `getAccessToken()` | `Promise<string \| null>` | Test token → live OIDC token (and caches) → `getCachedAccessToken()` |
+| `refreshAccessToken()` | `Promise<string \| null>` | Test token → `oidc.renewTokens()` + re-cache → `null` if not logged in |
+| `getAccountKey()` | `string \| null` | Current user's OIDC `sub` claim from test token or cached user |
+| `persistLiveSession()` | `Promise<void>` | Snapshots current live OIDC session to `localStorage` cache |
+| `logout()` | `void` | Emits `'logout'` event + `beginAuthLogout()` (clears cache, sets 30s block) |
+| `invalidateSession()` | `void` | `clearCachedAuth()` + emits `'invalidated'` event (used on 401/expiry) |
+| `onSessionChange(fn)` | `() => void` | Subscribes to `'logout'` / `'invalidated'` session lifecycle events |
 
 ### Token cache internal functions (`apps/web/src/core/auth/token-cache.ts`)
 
@@ -365,8 +368,13 @@ export type AppAuthUser = {
 ### Route guard (`apps/web/src/core/auth/guard.ts`)
 
 ```typescript
-export async function enforceAppLogin() {
-  if (await hasAppAuth()) return
+export async function requireAuth(): Promise<void> {
+  if (isAuthenticated()) return
+  try {
+    const oidc = await getOidc()
+    if (oidc.isUserLoggedIn) return
+  } catch { /* fall through to redirect */ }
+
   throw redirect({ to: '/login' })
 }
 ```
@@ -432,9 +440,9 @@ export async function enforceAppLogin() {
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| `oidc.renewTokens()` fails (network) | Promise rejection | `refreshAppAccessToken()` propagates the error. Caller (sync handler) receives exception. | `session.ts:36-44` |
-| User not logged in during refresh attempt | `oidc.isUserLoggedIn === false` | `refreshAppAccessToken()` returns `null`. No cache write occurs. | `session.ts:38` |
-| `getAccessToken()` returns token that fails freshness | `writeCachedAuth()` called after successful `renewTokens()` | Token decoded, `exp` checked. If not fresh, cache is cleared. Very unlikely (newly refreshed token should be fresh). | `session.ts:42`, `token-cache.ts:89-104` |
+| `oidc.renewTokens()` fails (network) | Promise rejection | `refreshAccessToken()` logs warning and returns `null`. | `session.ts` |
+| User not logged in during refresh attempt | `oidc.isUserLoggedIn === false` | `refreshAccessToken()` returns `null`. No cache write occurs. | `session.ts` |
+| `getAccessToken()` returns token that fails freshness | `writeCachedAuth()` called after successful `renewTokens()` | Token decoded, `exp` checked. If not fresh, cache is cleared. Very unlikely (newly refreshed token should be fresh). | `session.ts`, `token-cache.ts` |
 
 ### Configuration failures
 
@@ -459,13 +467,13 @@ export async function enforceAppLogin() {
 | 7 | `consumeAuthFallbackFlag` is one-shot (returns true once, then false) | Unit — `token-cache.ts` | To be written |
 | 8 | `hasRecentLogoutInProgress` respects 30s window | Unit — `token-cache.ts` | To be written |
 | 9 | `hasRecentLogoutInProgress` cleans up stale marker after 30s | Unit — `token-cache.ts` | To be written |
-| 10 | `getAppAccessToken` returns live token when logged in, caches it | Unit — `session.ts` | To be written |
-| 11 | `getAppAccessToken` falls back to cached token when not logged in | Unit — `session.ts` | To be written |
-| 12 | `refreshAppAccessToken` renews and re-caches | Unit — `session.ts` | To be written |
-| 13 | `hasAppAuth` returns true when oidc logged in or cached token exists | Unit — `session.ts` | To be written |
-| 14 | `clearAppAuth` -> `beginAuthLogout` prevents immediate re-cache | Integration — full flow | To be written |
-| 15 | Session restoration fallback: `AuthenticatedShell` renders with cached user when OIDC fails | Integration — `__root.tsx` | To be written |
-| 16 | Session restoration skip: `shouldRetry = false` when oidc state shows logged out | Integration — `__root.tsx` | To be written |
+| 10 | `getAccessToken` returns live token when logged in, caches it | Unit — `session.ts` | Written |
+| 11 | `getAccessToken` falls back to cached token when not logged in | Unit — `session.ts` | Written |
+| 12 | `refreshAccessToken` renews and re-caches | Unit — `session.ts` | Written |
+| 13 | `isAuthenticated` returns true for test token or fresh cached token | Unit — `session.ts` | Written |
+| 14 | `logout` -> `beginAuthLogout` prevents immediate re-cache | Integration — full flow | Written |
+| 15 | `requireAuth` allows cached/live auth and redirects to `/login` when unauthenticated | Unit — `guard.ts` | Written |
+| 16 | `useAuth` persists live session and reloads on account switch | Unit — `use-auth.ts` | Written |
 | 17 | E2E: page load with test token bypasses OIDC entirely | E2E — Playwright | Written (test mode) |
 
 ### Running tests
@@ -507,18 +515,23 @@ Key debug/observability points:
 
 ## Related Docs
 
+- `apps/web/src/core/auth/index.ts` — Public auth barrel exporting `useAuth`,
+  `requireAuth`, and session helpers (`useOidc` is kept internal).
+- `apps/web/src/core/auth/use-auth.ts` — `useAuth()` React hook (sole React
+  consumer of `useOidc()`).
 - `apps/web/src/core/auth/oidc.ts` — `oidc-spa` utility creation (`bootstrapOidc`,
-  `useOidc`, `getOidc`, `enforceLogin`, `OidcInitializationGate`).
-- `apps/web/src/core/auth/session.ts` — Single consumer-facing auth API
-  (`getAppAccessToken`, `refreshAppAccessToken`, `hasAppAuth`, etc.).
+  `useOidc`, `getOidc`, `OidcInitializationGate`).
+- `apps/web/src/core/auth/session.ts` — Imperative auth session API
+  (`getAccessToken`, `refreshAccessToken`, `isAuthenticated`, `getAccountKey`,
+  `logout`, `invalidateSession`, `onSessionChange`).
 - `apps/web/src/core/auth/token-cache.ts` — `localStorage`-based token cache with
-  freshness checks, fallback flag, and logout block (138 lines).
-- `apps/web/src/core/auth/guard.ts` — Route guard (`enforceAppLogin`) that checks
-  both live session and cached token.
+  freshness checks, fallback flag, and logout block.
+- `apps/web/src/core/auth/guard.ts` — Route guard (`requireAuth()`) that checks
+  both cached/test auth and live OIDC session.
 - `apps/web/src/routes/__root.tsx` — Bootstrap configuration, `OidcInitializationGate`
-  wrapping, `AuthenticatedShell` fallback logic, and test mode detection.
+  wrapping, `AuthenticatedShell` using `useAuth()`, and test mode detection.
 - [`wiki/technical-design/rxdb-sync-protocol.md`](./rxdb-sync-protocol.md) — Sync
-  handler token refresh on 401 (calls `refreshAppAccessToken()`).
+  handler token refresh on 401 (calls `refreshAccessToken()`).
 - [oidc-spa documentation](https://github.com/garronej/oidc-spa) — Full OIDC client
   library API.
 - [Google OIDC documentation](https://developers.google.com/identity/openid-connect/openid-connect) —

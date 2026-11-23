@@ -24,28 +24,13 @@ Detailed solution design belongs in `brainstorm/`.
 - `GROCERUN-14-photo-field-on-items.md`, `item-ordering.md`, `notification-data-model.md`, `forgejo-migration.md` — Planned feature/infra specs
 - `user-stories/` — User stories tracked with implementation status (✅ ⚠️ 🔲)
 
-Completed tickets and superseded design drafts are moved to `archive/`.
+Completed tickets and superseded design drafts are deleted from HEAD once merged (preserved in git history).
 
 ### `brainstorm/`
 Speculative solution exploration. Proposals, designs, and investigations that
 are not yet committed as work items.
 
 Use ISO datetime prefix naming: `YYYY-MM-DDTHHMM_topic-slug.md`
-
-### `reviews/`
-Code review output from the `grocerun-deep-reviewer`. Named by date and branch.
-
-### `archive/`
-Historical plans, investigations, and summaries that are no longer canonical but
-remain useful as project context.
-
-**Structure:**
-- `archive/phase-migration/` — Phase 2–5 migration docs (pre-1.0, complete)
-- `archive/reviews/` — Completed code reviews from the migration era
-- `archive/` (root) — Completed ticket docs, audit fix plans, and analysis docs
-
-Archived documents should not be used as current implementation guidance without
-checking `wiki/`, `apps/*/README.md`, and `planning/tickets/PROJECT-STATUS.md` first.
 
 ## Relationship to `wiki/`
 
@@ -64,9 +49,7 @@ Once a ticket is implemented and the solution is accepted:
 ## Naming Conventions
 
 - **Brainstorm docs**: `YYYY-MM-DDTHHMM_topic-slug.md` (ISO datetime prefix)
-- **Tickets**: Descriptive slug or phase name (e.g., `PHASE-5-SIMPLIFICATION.md`)
-- **Reviews**: `YYYY-MM-DD_review_branch-name.md`
-- **Archives**: Grouped by topic and date, e.g. `archive/e2e-testing-2026-01/`
+- **Tickets**: Descriptive slug or phase name (e.g., `grocerun-65b-durable-revocation-teardown.md`)
 
 ## Template
 

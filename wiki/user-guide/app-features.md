@@ -91,11 +91,12 @@ When you tap **Go Shopping**:
   item.
 - Newly added items flash briefly to draw your attention.
 
-### Shopping lock
+### Collaborative shopping
 
-While you are in Shopping mode, other household members see a banner: "X is
-shopping" and the list becomes read-only. They can still watch the list update
-in real time.
+Any household member can edit `PLANNING` and `SHOPPING` lists simultaneously —
+there is no exclusive lock (`GROCERUN-64`). Changes sync across household
+devices in real time via SSE + RxDB. Once a trip is completed (`COMPLETED`), the
+list becomes immutable.
 
 ### Cancel shopping
 

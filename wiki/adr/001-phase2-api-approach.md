@@ -162,8 +162,8 @@ No major API redesign required, just endpoint additions.
 
 ## References
 
-- [Phase 2 Migration Plan](../../planning/tickets/phase-2-api-proxy.md)
-- [Phase 2 Migration Checklist](../../planning/tickets/PHASE-2-MIGRATION.md)
+- `phase-2-api-proxy.md` (retired to git history)
+- `PHASE-2-MIGRATION.md` (retired to git history)
 - [RxDB Replication Protocols](https://rxdb.info/replication.html)
 - [Project Status](../../planning/tickets/PROJECT-STATUS.md)
 

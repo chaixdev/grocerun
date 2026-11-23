@@ -94,6 +94,16 @@ the lock. The offline benefit kicks in during the trip if connection drops.
   gets overwritten by the server's version. For grocery lists this is acceptable (low
   severity). If this becomes a problem, toast notifications could be added.
 
+### Refinements (`GROCERUN-64` / `GROCERUN-68`)
+
+- **Collaborative shopping (`GROCERUN-64`):** The exclusive `assignedTo` shopping lock
+  above was superseded by collaborative shopping. Any authorized household member may edit
+  `PLANNING` and `SHOPPING` lists simultaneously; `COMPLETED` remains immutable. Server-wins
+  conflict resolution applies to concurrent same-row edits without lock ownership.
+- **Offline window and forced rebase (`GROCERUN-68`):** Established a 15-day soft-delete
+  tombstone retention window and forced local reset/rebase when a client reconnects with a
+  stale checkpoint beyond that window.
+
 ---
 
 ## Decision 3: Local-First vs. Server-Authoritative Operations

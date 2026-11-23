@@ -81,8 +81,8 @@ Use for:
 - test/process improvement ideas
 
 Output:
-- a short entry in a centralized intake document, such as
-  `planning/tickets/FEATURE-INTAKE.md`
+- a short entry in the centralized backlog,
+  `planning/tickets/BACKLOG.md`
 
 Each entry should include:
 - short title

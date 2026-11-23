@@ -39,9 +39,9 @@ Enable multiple household members to share stores and lists, with real-time upda
 - Flow: Invitation management happens within settings, not dedicated `/invite/[token]` route
 
 ## Related Documentation
-- [Household Invitation System Design (Archived)](../../archive/household-invitation-system.md)
-- [Test Scenarios (Archived)](../../archive/test-scenarios.md)
-- [Phase 2 Migration Plan (Archived)](../../archive/phase-migration/PHASE-2-MIGRATION.md)
+- [ADR-003: JWT Authentication](../../../wiki/adr/003-jwt-authentication.md)
+- [Architecture Simplification Path](../architecture-simplification-implementation-path.md)
+- [Canonical Backlog](../BACKLOG.md)
 
 ---
 

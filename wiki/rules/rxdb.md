@@ -26,13 +26,14 @@ for the broadcast architecture.
 
 ## Push Rules
 
-- Push is gated by shopping mode lock: COMPLETED lists are immutable;
-  SHOPPING lists are locked to the `assignedTo` user.
+- Push is gated by list status and household membership: `PLANNING` and
+  `SHOPPING` lists are editable by any household member; `COMPLETED` lists
+  are immutable.
 - Push-enabled collections: only `item` and `listItem` (local-first).
   `section`, `list`, `store`, `household` are pull-only (server-authoritative).
 - Push handlers must not throw — the RxDB protocol expects conflict
   documents, not HTTP errors. Return tombstone conflicts for blocked
-  operations.
+  operations (`DELETED`, `MEMBERSHIP_REVOKED`, `LIST_COMPLETED`).
 
 ## Schema
 
@@ -64,10 +65,12 @@ the full offline write and connectivity recovery lifecycle.
 
 ## Conflict Handling
 
-- Sync uses `updatedAt` pin: server sets `updatedAt` to the client's
-  value on successful push to prevent false conflicts on the next push.
-- If a conflict is detected (server `updatedAt` > client expected), the
-  server returns a conflict document; RxDB pulls the latest version.
+- Sync uses server-authoritative timestamps (`GROCERUN-63`): the server
+  assigns `updatedAt` on push and validates `assumedMasterState` against
+  the canonical server row.
+- If a conflict or domain rejection is detected (`CONCURRENT_EDIT`,
+  `LIST_COMPLETED`, `MEMBERSHIP_REVOKED`, `DELETED`, `DUPLICATE`), the
+  server returns a typed conflict document; RxDB reconciles locally.
 
 ## Anti-patterns
 
@@ -115,7 +118,9 @@ the full offline write and connectivity recovery lifecycle.
 ### RxDB Database Singleton
 
 *   `apps/web/src/core/rxdb/database.ts`
-    *   `getRxDb()` singleton (lazy promise-cached init): Lines 136-146
+    *   Account-scoped database name: `accountScopedDbName(accountKey)` → `grocerun-${accountKey}-v9` (one database per authenticated `sub`)
+    *   `getRxDb()` singleton (lazy promise-cached init, tears down previous scope on account change)
+    *   `resetRxDb()` (teardown sync infrastructure, close db, `removeRxDatabase`)
     *   Collection setup (`addCollections`): Lines 178-197
     *   Replication start (all 6 collections): Lines 199-210
     *   `startPullReplication` (generic pull/push wiring): Lines 363-469
@@ -145,8 +150,7 @@ the full offline write and connectivity recovery lifecycle.
 
 *   `apps/server/src/sync/collections/list-item-sync.ts`
     *   `pullListItems`: Lines 28-43
-    *   `pushListItems` (shopping lock gate + conflict detection): Lines 45-221
-    *   Shopping lock enforcement: Lines 84-100
+    *   `pushListItems` (membership + `COMPLETED` status gate + conflict detection): Lines 45-216
 
 *   `apps/server/src/sync/collections/section-sync.ts` — Pull-only
 *   `apps/server/src/sync/collections/list-sync.ts` — Pull-only
@@ -189,12 +193,3 @@ the full offline write and connectivity recovery lifecycle.
 
 *   Usage in `apps/web/src/features/lists/hooks/useItems.ts`
     *   `useUpdateItem` (patch): Line 15
-
-### Shopping Lock
-
-*   `apps/server/src/shared/shopping-lock.ts`
-    *   `checkShoppingLock()` pure function: Lines 9-25
-    *   Returns `{ allowed: true }` or `{ allowed: false, reason: 'COMPLETED' | 'LOCKED_BY_OTHER' | 'MISSING_LOCK' }`
-    *   Shared between REST (`access.service.ts`) and sync (`list-item-sync.ts`) layers
-
-*   Unit tests: `apps/server/test/shared/shopping-lock.spec.ts`

@@ -13,7 +13,7 @@ implementation plans here.
 |---|---|
 | [System Overview](./system-overview.md) | Main overview of the SPA, local database, API/server, deployment shape, and core flows. |
 | [Domain Model](./domain-model.md) | Core grocery domain entities and relationships. |
-| [Data Sync and Concurrency](./data-sync-and-concurrency.md) | Local-first data ownership, RxDB replication, sync, conflicts, shopping locks, and concurrent use. |
+| [Data Sync and Concurrency](./data-sync-and-concurrency.md) | Local-first data ownership, RxDB replication, sync, conflicts, and concurrent use. |
 | [Security and Auth](./security-and-auth.md) | Google OIDC, bearer tokens, mobile auth restoration fallback, AuthGuard, and accepted security trade-offs. |
 
 ## Documentation Routing

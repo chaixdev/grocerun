@@ -150,7 +150,7 @@ Reality doesn't match ADR 005. The current suite is dead. Keeping the ADR unchan
 ## References
 
 - [ADR 005](./005-e2e-testing.md) — superseded original testing strategy
-- [Testing Approach Audit](../../planning/reviews/2026-06-10_testing-approach-audit.md) — detailed findings
-- [Domain Model Audit](../../planning/reviews/2026-06-10_domain-model-audit-fixes.md) — related data integrity findings
+- `2026-06-10_testing-approach-audit.md` (retired to git history) — detailed findings
+- `2026-06-10_domain-model-audit-fixes.md` (retired to git history) — related data integrity findings
 - [Testing Standards](../rules/testing-standards.md) — concrete rules for writing tests
-- [Phase 5 Simplification Plan](../../planning/tickets/PHASE-5-SIMPLIFICATION.md)
+- `PHASE-5-SIMPLIFICATION.md` (retired to git history)

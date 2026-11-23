@@ -11,7 +11,7 @@ Canonical rules for NestJS server code in the Grocerun monorepo.
 - `@Global()` modules: `AuthModule`, `SharedModule`.
 - Domain modules follow the pattern: `controller` → `service` → Prisma.
 - `shared/` contains cross-cutting concerns: `AccessService`,
-  `NotificationService`, cascade-delete, shopping-lock.
+  `SseSyncBroadcastService`, `SseBroadcastService`, cascade-delete.
 
 ## Controller Patterns
 
@@ -28,10 +28,11 @@ Canonical rules for NestJS server code in the Grocerun monorepo.
 - `$transaction` for multi-step mutations that must be atomic.
 - `verifyStoreAccess()` / `verifyHouseholdAccess()` before any mutation
   that operates on domain data.
-- `assertShoppingLock()` after access verification for list mutations
-  (see [Shopping Mode Lock](../technical-design/shopping-mode-lock.md)).
+- Enforce collaborative list status rules (`COMPLETED` lists are immutable)
+  after access verification for list mutations
+  (see [Shopping List State Machine](../technical-design/shopping-list-state-machine.md)).
 - Service methods that check auth/access should be named `assert*` to
-  signal they throw on failure (e.g., `assertShoppingLock`).
+  signal they throw on failure (e.g., `assertListEditable`).
 
 ## Validation
 
@@ -87,10 +88,10 @@ service method, and return the result. Any conditional branching,
 database queries, or access-control checks belong in a service class.
 A controller that imports `PrismaService` directly is a red flag.
 
-### Not Using `assertShoppingLock()` After Access Checks
-Every list mutation that follows a `verifyStoreAccess()` call must also
-call `assertShoppingLock()` to enforce shopping-mode invariants.
-Forgetting this step allows locked lists to be modified by non-holders.
+### Allowing Mutations on Completed Lists
+Every list mutation that follows a `verifyStoreAccess()` call must reject
+edits to `COMPLETED` lists (`PLANNING` and `SHOPPING` are collaboratively
+editable by any household member).
 
 ## Testing
 
@@ -123,14 +124,13 @@ Forgetting this step allows locked lists to be modified by non-holders.
 ### Access Control Services
 
 *   **AccessService:** `apps/server/src/shared/access.service.ts`
-    *   `verifyStoreAccess()` — store existence + household membership: Lines 13-35
-    *   `verifyHouseholdAccess()` — household existence + membership: Lines 41-58
-    *   `assertShoppingLock()` — shopping-mode invariant enforcement: Lines 65-81
-*   **ListsService (verify + assert + transactions):** `apps/server/src/lists/lists.service.ts`
-    *   Constructor injection (Prisma, Access, Notification): Lines 38-42
-    *   `verifyStoreAccess()` + `assertShoppingLock()` chained: Lines 143-144
-    *   `$transaction` with callback (add-item flow): Lines 148-192
-    *   `$transaction` with callback (complete list + update stats): Lines 366-383
+    *   `verifyStoreAccess()` — store existence + household membership
+    *   `verifyHouseholdAccess()` — household existence + membership
+*   **ListsService (verify + status guards + transactions):** `apps/server/src/lists/lists.service.ts`
+    *   Constructor injection (Prisma, Access, `SseSyncBroadcastService`)
+    *   `verifyStoreAccess()` + `COMPLETED` immutability checks
+    *   `$transaction` with callback (add-item flow)
+    *   `$transaction` with callback (complete list + update stats)
 
 ### SSE Broadcast
 

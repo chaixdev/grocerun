@@ -192,7 +192,7 @@ sequenceDiagram
 
     Ctrl->>Ctrl: decode JWT → userId
     Ctrl->>Svc: push(collection, rows, userId)
-    Svc->>Handler: pushItems(rows, userId) / pushListItems(rows, userId, shoppingLockId)
+    Svc->>Handler: pushItems(deps, rows, userId) / pushListItems(deps, rows, userId)
 
     loop for each row
         Handler->>DB: find current server state (by id)
@@ -317,7 +317,7 @@ graph TB
         end
 
         subgraph RxDB["RxDB Layer"]
-            DB["database.ts<br/>getRxDb() → singleton instance<br/>grocerun-v8"]
+            DB["database.ts<br/>getRxDb() → singleton instance<br/>grocerun-{accountKey}-v9"]
             PullSubjects["6 per-collection Rx Subjects<br/>(resync trigger)"]
             PullHandlers["pull.handler × 6<br/>GET /sync/:collection/pull"]
             PushHandlers["push.handler × 2<br/>(item, listItem)<br/>POST /sync/:collection/push"]
@@ -330,7 +330,7 @@ graph TB
         end
 
         subgraph Auth["Auth"]
-            Tokens["core/auth/session.ts<br/>getAppAccessToken()<br/>refreshAppAccessToken()"]
+            Tokens["core/auth/session.ts<br/>getAccessToken()<br/>refreshAccessToken()"]
         end
 
         UI --> RxDB
@@ -363,7 +363,6 @@ graph TB
         subgraph Shared["Shared"]
             Access["shared/access.service.ts"]
             Cascade["shared/cascade-soft-delete.ts"]
-            Lock["shared/shopping-lock.ts<br/>checkShoppingLock()"]
         end
 
         subgraph DB["Persistence"]
@@ -409,9 +408,9 @@ graph TB
 #### `RxDB` singleton (`apps/web/src/core/rxdb/database.ts:129-146`)
 
 ```typescript
-// Promise-cached singleton; cleared on failure so retries work
-export async function getRxDb(): Promise<RxDatabase> {
-  // name: 'grocerun-v8'
+// Promise-cached singleton; cleared on failure or account switch
+export function getRxDb(): Promise<GrocerunDatabase> {
+  // name: accountScopedDbName(accountKey) -> `grocerun-${accountKey}-v9`
   // storage: wrappedValidateZSchemaStorage (dev) / Dexie (prod)
   // Six collections added via addCollections()
   // After creation: start replication, resyncAll(), startPeriodicResync()
@@ -432,7 +431,7 @@ replicateRxCollection({
     batchSize: 50,
     handler: async (lastCheckpoint) => {
       // GET /api/v1/sync/{collection}/pull?updatedAt=...&id=...&batchSize=50
-      // On 401 → refreshAppAccessToken() + retry once
+      // On 401 → refreshAccessToken() + retry once
       // Returns { documents: RxDocument[], checkpoint: Checkpoint }
     },
   },
@@ -442,7 +441,7 @@ replicateRxCollection({
         handler: async (rows) => {
           // POST /api/v1/sync/{collection}/push
           // Body: RxReplicationWriteToMasterRow[]
-          // On 401 → refreshAppAccessToken() + retry once
+          // On 401 → refreshAccessToken() + retry once
           // Response: PushResponse (conflict documents)
         },
       }
@@ -583,7 +582,7 @@ class SseBroadcastService {
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
 | Network error (fetch fails) | RxDB retry layer | Waits `retryTime: 10_000` ms, retries. Exponential backoff is RxDB-managed. | `database.ts:375` |
-| 401 Unauthorised | `pull.handler` checks status | Calls `refreshAppAccessToken()`, retries once. If refresh also fails, throws so RxDB retries later. | `database.ts:40-63`, `database.ts:400-415` |
+| 401 Unauthorised | `pull.handler` checks status | Calls `refreshAccessToken()`, retries once. If refresh also fails, invalidates session and throws so RxDB retries later. | `database.ts` |
 | 403 Forbidden (opaque) | Server returns `ForbiddenException` | RxDB throws permanently on non-401 errors. Client enters error state. No entity existence leak — server returns same error for "not found" and "access denied". | `sync.service.ts:220-251` |
 | 500 Server error | `pull.handler` receives non-2xx | Throws to RxDB; retries after `retryTime`. No special retry logic. | `database.ts:418-425` |
 | Checkpoint drift | RxDB's internal reconciliation | RxDB detects mismatched document versions and triggers a fresh pull from checkpoint `null` (not currently configured — relies on RxDB defaults). | RxDB internal |
@@ -593,13 +592,13 @@ class SseBroadcastService {
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| Network error | `push.handler` fetch fails | Throws to RxDB; retries after `retryTime`. Client retains pending writes in IndexedDB. | `database.ts:375` |
-| 401 Unauthorised | `push.handler` checks status | Same token refresh + retry-once as pull. | `database.ts:40-63`, `database.ts:435-450` |
-| Conflict (`assumedMasterState.updatedAt` mismatch) | Server detects divergence | Returns current server state as a conflict document. RxDB replays the conflict as a local tombstone; next pull fetches the server-authoritative version. | `item-sync.ts:90-110`, `list-item-sync.ts:120-140` |
-| Shopping lock violation (COMPLETED) | `checkShoppingLock` returns `COMPLETED` | Push returns tombstone conflict (`_deleted: true`). Client reconciles by soft-deleting locally. | `list-item-sync.ts:84-99` |
-| Shopping lock violation (LOCKED_BY_OTHER) | `checkShoppingLock` returns `LOCKED_BY_OTHER` | Same as above — tombstone conflict. | `list-item-sync.ts:84-99` |
-| Shopping lock violation (MISSING_LOCK) | `checkShoppingLock` returns `MISSING_LOCK` | Push allowed through with `logger.warn(...)` — transient server inconsistency should not block sync. Diverges from REST which returns 409. | `list-item-sync.ts:84-99` |
-| Unique constraint violation (restore-on-create) | Prisma `P2002` | The second concurrent write fails. The client receives the conflict and re-pulls, discovering the winning state. | Unique constraint design (`@@unique[...deleted]`) |
+| Network error | `push.handler` fetch fails | Throws to RxDB; retries after `retryTime`. Client retains pending writes in IndexedDB. | `database.ts` |
+| 401 Unauthorised | `push.handler` checks status | Same token refresh + retry-once as pull. | `database.ts` |
+| Conflict (`CONCURRENT_EDIT`) | `assumedMasterState.updatedAt` mismatch or parent `listId` mismatch | Returns current server state as a conflict document (`withConflictReason(..., 'CONCURRENT_EDIT')`). RxDB reconciles locally and re-pulls. | `item-sync.ts`, `list-item-sync.ts:106-118` |
+| Parent deleted (`DELETED`) | Parent list missing or soft-deleted | Push returns tombstone conflict (`_deleted: true`) with reason `DELETED`. Client reconciles by soft-deleting locally. | `list-item-sync.ts:85-89` |
+| Membership revoked (`MEMBERSHIP_REVOKED`) | `verifyStoreAccess` throws `ForbiddenException` | Push returns tombstone conflict (`_deleted: true`) with reason `MEMBERSHIP_REVOKED`. Client reconciles locally. | `list-item-sync.ts:91-99` |
+| List completed (`LIST_COMPLETED`) | Parent `list.status === 'COMPLETED'` | Push returns tombstone conflict (`_deleted: true`) with reason `LIST_COMPLETED`. Client reconciles locally. | `list-item-sync.ts:101-104` |
+| Duplicate / restore (`DUPLICATE`) | Soft-deleted row restored under canonical ID, active duplicate found, or Prisma `P2002` race | Returns canonical server row with reason `DUPLICATE` so the client reconciles onto the canonical PK. | `list-item-sync.ts:148-211` |
 
 ### SSE failures
 
@@ -615,8 +614,8 @@ class SseBroadcastService {
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| Token refresh fails | `refreshAppAccessToken()` returns null/throws | Pull/push handler throws. RxDB retries later. UI may show stale data until user re-authenticates. | `database.ts:55-63` |
-| E2E test token | `sessionStorage.__grocerun_test_token__` | Bypasses `getAppAccessToken()` entirely. Used only in Playwright tests. | `database.ts:42-45` |
+| Token refresh fails | `refreshAccessToken()` returns null/throws | Pull/push handler invalidates session and throws. RxDB retries later. UI may show stale data until user re-authenticates. | `database.ts` |
+| E2E test token | `sessionStorage.__grocerun_test_token__` | Handled inside `core/auth/session.ts` (`getAccessToken()`). Used only in Playwright tests. | `session.ts` |
 | Token valid but expired mid-stream SSE | SSE endpoint returns error | SSE auto-reconnects with new token. | `database.ts:538-555` |
 
 ### Data integrity failures
@@ -642,7 +641,7 @@ class SseBroadcastService {
 | File | What it covers | Status |
 |------|---------------|--------|
 | `apps/server/test/sync/item-push.spec.ts` | Push items: create, update, delete, restore-on-create, conflict detection via `assumedMasterState` | Written |
-| `apps/server/test/sync/listitem-push.spec.ts` | Push listItems: create, update, delete, restore-on-create, shopping lock violations, `updatedAt` pin | Written |
+| `apps/server/test/sync/listitem-push.spec.ts` | Push listItems: create, update, delete, restore-on-create, `LIST_COMPLETED` / `MEMBERSHIP_REVOKED` / `DELETED` / `CONCURRENT_EDIT` / `DUPLICATE` conflicts | Written |
 | `apps/server/test/sync/unique-constraint-regression.spec.ts` | Regression tests for `@@unique([..., deleted])` constraint — ensures soft-deleted rows don't block new active rows | Written |
 | `apps/server/test/sync/pull-checkpoint.spec.ts` | Checkpoint-based pagination, `buildPullWhere` correctness, tombstone window boundary | Written |
 | `apps/server/test/sync/sse-broadcast.spec.ts` | SSE broadcast service: register, notifyChanged, notifyHouseholdRemoved, unregisterAll | Written |
@@ -726,8 +725,8 @@ There are three arguments for destroying the entire database on ANY scope shrink
   connection, periodic resync (630 lines).
 - `apps/web/src/core/rxdb/schema.ts` — Six RxJsonSchema definitions, version 0
   (238 lines).
-- `apps/web/src/core/auth/session.ts` — `getAppAccessToken()` / `refreshAppAccessToken()`
-  used by sync handlers.
+- `apps/web/src/core/auth/session.ts` — `getAccessToken()` / `refreshAccessToken()` /
+  `invalidateSession()` used by sync handlers.
 - `apps/server/src/sync/sync.controller.ts` — Pull, push, and stream endpoints
   (142 lines).
 - `apps/server/src/sync/sync.service.ts` — Pull/push dispatch and access control
@@ -737,19 +736,16 @@ There are three arguments for destroying the entire database on ANY scope shrink
 - `apps/server/src/sync/collections/item-sync.ts` — Item push handler with conflict
   detection and restore-on-create.
 - `apps/server/src/sync/collections/list-item-sync.ts` — ListItem push handler with
-  shopping lock enforcement and `updatedAt` pin.
+  membership/status gating (`LIST_COMPLETED`, `MEMBERSHIP_REVOKED`, `DELETED`,
+  `CONCURRENT_EDIT`, `DUPLICATE`).
 - `apps/server/src/sync/sse-broadcast.service.ts` — In-memory SSE fan-out service
   (61 lines).
-- `apps/server/src/shared/shopping-lock.ts` — `checkShoppingLock` pure function called
-  during listItem push.
 - `apps/server/src/shared/cascade-soft-delete.ts` — Cascade soft-delete functions used
   by REST services; sync pull queries respect the tombstone window.
 - [`wiki/technical-design/soft-delete-cascade.md`](./soft-delete-cascade.md) — Soft-delete
   lifecycle, cascade order, restore-on-create pattern, and tombstone window rationale.
-- [`wiki/technical-design/shopping-mode-lock.md`](./shopping-mode-lock.md) — Shopping lock
-  enforcement in sync push (LOCKED_BY_OTHER → tombstone conflict).
 - [`wiki/technical-design/shopping-list-state-machine.md`](./shopping-list-state-machine.md) —
-  List lifecycle that governs when shopping locks apply.
+  List lifecycle (`PLANNING` / `SHOPPING` editable; `COMPLETED` immutable).
 - [`wiki/architecture/data-sync-and-concurrency.md`](../architecture/data-sync-and-concurrency.md) —
   High-level sync architecture and concurrency model.
 - [RxDB Replication](https://rxdb.info/replication.html) — Official RxDB replication

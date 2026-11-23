@@ -75,8 +75,8 @@ async findAll() {
   the primary navigation flow.
 - Vendor chunk stays under 200 KB gzipped. Audit with `npm run build`
   bundle analyzer before adding new dependencies.
-- Images use Next.js `<Image>` or `<picture>` with responsive `srcSet`.
-  No full-resolution images in list views.
+- Images use responsive `<picture>` / `srcSet` (or standard `<img>` with
+  bounded dimensions and compression). No full-resolution images in list views.
 - Restrict new dependencies: prefer 5 KB over 50 KB. Check bundle impact
   before installing.
 
@@ -159,7 +159,6 @@ on the client. No per-endpoint instrumentation.
 - **External API call duration and success rate:** Every outbound call to a
   third-party service.
 - **RxDB replication:** Sync duration, conflict count, failure rate.
-- **Shopping lock acquisition:** Success rate and contention count.
 
 Namespacing: `grocerun.<layer>.<metric>` — e.g., `grocerun.api.lists_create.duration`,
 `grocerun.db.query.slow`, `grocerun.sync.rxdb_push.failures`.

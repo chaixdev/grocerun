@@ -34,7 +34,6 @@ Provide a catalog view to manage stores and a unified configuration interface to
 - State: RxDB local-first reads + NestJS REST mutations
 
 ## Related Documentation
-- [Test Scenarios (Archived)](../../archive/test-scenarios.md)
 - [Domain Model](../../../wiki/architecture/domain-model.md)
 - [Canonical Backlog](../BACKLOG.md)
 

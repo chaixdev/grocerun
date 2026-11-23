@@ -2,7 +2,7 @@
 
 **Canonical documentation** — stable, accepted truth about the project's architecture, decisions, standards, and patterns.
 
-For work-in-progress (phase plans, user stories, brainstorm, reviews), see `planning/`.
+For work-in-progress (phase plans, user stories, brainstorm), see `planning/`.
 
 ---
 
@@ -19,6 +19,9 @@ For work-in-progress (phase plans, user stories, brainstorm, reviews), see `plan
 - [005b - Testing Tool Evaluation](adr/005b-testing-tool-evaluation.md)
 - [006 - Phase 3 Auth Strategy](adr/006-phase3-auth-strategy.md)
 - [007 - Phase 4 Local-First Strategy](adr/007-phase4-local-first-strategy.md)
+- [008 - Testing Strategy Revision](adr/008-testing-strategy-revision.md)
+- [009 - Mobile Auth Session Restoration](adr/009-mobile-auth-session-restoration.md)
+- [010 - Validated Config Module](adr/010-validated-config-module.md)
 
 ### `wiki/architecture/`
 Multi-viewpoint architecture documentation.
@@ -26,7 +29,7 @@ Multi-viewpoint architecture documentation.
 - [Architecture Index](architecture/README.md) — View guide and documentation routing
 - [System Overview](architecture/system-overview.md) — SPA, API/server, local DB, deployment, and core flows
 - [Domain Model](architecture/domain-model.md) — Core entities and relationships
-- [Data Sync and Concurrency](architecture/data-sync-and-concurrency.md) — RxDB replication, conflicts, locks, and sync boundaries
+- [Data Sync and Concurrency](architecture/data-sync-and-concurrency.md) — RxDB replication, conflicts, and sync boundaries
 - [Security and Auth](architecture/security-and-auth.md) — Google OIDC, Bearer tokens, guards, and mobile auth restoration
 
 ### `wiki/rules/`
@@ -46,10 +49,7 @@ Developer guides and workflow documentation.
 
 - [Agentic Workflow](development/agentic-workflow.md) — AI-assisted development process
 - [Development Index](development/README.md) — Scope rules for this folder
-
-Historical E2E planning and analysis artifacts live under
-`planning/archive/e2e-testing-2026-01/`. The active E2E harness guide is
-[`apps/e2e/README.md`](../apps/e2e/README.md).
+- [Active E2E Harness](../apps/e2e/README.md) — Playwright E2E test harness guide
 
 ### `wiki/deployment/`
 Deployment and operational documentation for self-hosters and ops.
@@ -69,6 +69,7 @@ User-facing documentation for app users.
 ## Related
 
 - `planning/tickets/PROJECT-STATUS.md` — Current phase, progress, next steps
+- `planning/tickets/BACKLOG.md` — Canonical in-repo backlog
 - `planning/tickets/user-stories/` — User stories with implementation status
 - `AGENTS.md` — Agent guide (build, test, doc routing, mandatory skills)
 - `.opencode/` — Agent skills, commands, and configuration

@@ -2,7 +2,7 @@
 
 **Status:** planned execution playbook  
 **Priority:** first programme of work  
-**Source:** [Backlog](../archive/backlog-dependency-overview.md) (archived snapshot), [Canonical Backlog](BACKLOG.md), architecture and complexity audits, and `GROCERUN-48`, `GROCERUN-62`–`73`  
+**Source:** [Canonical Backlog](BACKLOG.md), architecture and complexity audits, and `GROCERUN-48`, `GROCERUN-62`–`73` (the earlier dependency-overview snapshot is retired to git history)  
 **Last reviewed:** 2026-11-23
 
 ## Progress
@@ -53,9 +53,9 @@ Preserve these boundaries throughout the programme:
 - Explicit per-collection replication remains preferable to a generic frontend sync factory.
 - Do not build a sync DSL, repository layer, CRDT system, distributed event bus, or broader local-first write surface.
 
-### Relationship to the existing Phase 5 plan
+### Relationship to the pre-1.0 Phase 5 plan
 
-`planning/archive/phase-migration/PHASE-5-SIMPLIFICATION.md` remains useful history and establishes the narrow local-first scope, but it contains decisions that this programme intentionally revisits: exclusive shopping-lock enforcement, client-influenced timestamp behavior, selective local cleanup, duplicate REST mutation paths, and manual/SSE recovery layering. Use this playbook and [`BACKLOG.md`](BACKLOG.md) for current implementation order. `GROCERUN-66` will reconcile the older Phase 5 document after the new behavior is accepted.
+The pre-1.0 Phase 5 simplification plan (retired after `1.0.0`, preserved in git history) established the narrow local-first scope, but it contains decisions that this programme intentionally revisits: exclusive shopping-lock enforcement, client-influenced timestamp behavior, selective local cleanup, duplicate REST mutation paths, and manual/SSE recovery layering. Use this playbook and [`BACKLOG.md`](BACKLOG.md) for current implementation order. `GROCERUN-66` will reconcile canonical documentation after the new behavior is accepted.
 
 ## How to Use This Plan
 
@@ -67,7 +67,7 @@ Do not refine or move the whole programme to Ready/Active at once.
 2. Refine the next ticket into an implementation-ready design in `planning/tickets/<ticket>.md`.
 3. Mark it Ready only after scope, acceptance criteria, tests, and dependencies are explicit.
 4. Mark it In Progress when implementation begins.
-5. Mark it Done (and move its ticket file to `planning/archive/`) only after verification and acceptance, not merely after code is written.
+5. Mark it Done (and remove completed ticket files from HEAD once merged; git history preserves them) only after verification and acceptance, not merely after code is written.
 
 `GROCERUN-65` is the exception: it has an early contract stage (`65A`, Done) and a later implementation stage (`65B`, Ready in [`grocerun-65b-durable-revocation-teardown.md`](grocerun-65b-durable-revocation-teardown.md)).
 
@@ -94,7 +94,7 @@ At handoff:
 1. Confirm the ticket's exit gate below.
 2. Update the ticket doc and [`BACKLOG.md`](BACKLOG.md) with the implemented contract and any deviation.
 3. Record documentation debt for `GROCERUN-66`.
-4. Mark the ticket Done (and archive completed ticket files to `planning/archive/`) only after its tests pass and no downstream assumption remains ambiguous.
+4. Mark the ticket Done (and remove completed ticket files from HEAD once merged; git history preserves them) only after its tests pass and no downstream assumption remains ambiguous.
 5. Re-evaluate the next ticket against the implementation just delivered.
 
 ## Corrected Programme Graph

@@ -33,7 +33,6 @@ See `.opencode/skills/repo-dev-commands/SKILL.md` for full command reference.
 | A developer guide | `wiki/development/` | `topic-slug.md` |
 | A work ticket/plan | `planning/tickets/` | Descriptive slug or phase name |
 | Speculative solution exploration | `planning/brainstorm/` | `YYYY-MM-DDTHHMM_topic-slug.md` |
-| A code review | `planning/reviews/` | `YYYY-MM-DD_review_branch-name.md` |
 
 **Promotion path:** `planning/brainstorm/` → `planning/tickets/` → `wiki/adr|technical-design|rules/`
 

@@ -17,8 +17,7 @@ This folder contains durable developer workflow documentation.
 - deprecated setup guides
 - speculative plans or one-off investigations
 
-Those artifacts belong in `planning/` while active, or `planning/archive/` once
-historical.
+Those artifacts belong in `planning/` while active (retired from HEAD once merged; preserved in git history).
 
 ## Guides
 
@@ -28,4 +27,3 @@ historical.
 
 - [Deployment documentation](../deployment/README.md)
 - [Current E2E Harness](../../apps/e2e/README.md)
-- [Planning archive](../../planning/archive/)

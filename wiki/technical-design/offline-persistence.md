@@ -50,14 +50,16 @@ and the mechanisms that keep local data consistent despite intermittent connecti
 
 ### Storage layer
 
-All local data is stored in a single IndexedDB database named `grocerun-v8` managed
-through the [Dexie](https://dexie.org/) adapter (`getRxStorageDexie()`).
+All local data for an authenticated account is stored in an account-scoped IndexedDB
+database named `grocerun-{accountKey}-v9` (derived by `accountScopedDbName()` in
+`apps/web/src/core/rxdb/database.ts`, where `accountKey` is the OIDC `sub` claim)
+managed through the [Dexie](https://dexie.org/) adapter (`getRxStorageDexie()`).
 
 ```
 Browser tab
-  └── RxDB (grocerun-v8)
+  └── RxDB (grocerun-{accountKey}-v9)
         └── Dexie
-              └── IndexedDB database "grocerun-v8"
+              └── IndexedDB database "grocerun-{accountKey}-v9"
                     ├── sections    (pull-only, server-authoritative)
                     ├── items       (push-enabled, local-first)
                     ├── lists       (pull-only, server-authoritative)
@@ -68,7 +70,7 @@ Browser tab
 
 | Aspect | Detail |
 |--------|--------|
-| Database name | `grocerun-v8` (defined as `RXDB_NAME` in `database.ts:130`) |
+| Database name | `grocerun-{accountKey}-v9` (derived via `accountScopedDbName(accountKey)` in `database.ts`) |
 | Storage adapter | `getRxStorageDexie()` — Dexie wrapping IndexedDB |
 | Dev mode | `wrappedValidateZSchemaStorage({ storage: base })` — adds schema validation |
 | Production | Raw Dexie storage (no validation overhead) |
@@ -139,7 +141,7 @@ Key transitions:
 sequenceDiagram
     participant User as User
     participant Hook as useRxMutation (useToggleItem)
-    participant RxDB as RxDB (grocerun-v8)
+    participant RxDB as RxDB (grocerun-{accountKey}-v9)
     participant Dexie as Dexie / IndexedDB
     participant Repl as RxDB Replication Plugin
 
@@ -262,17 +264,15 @@ sequenceDiagram
         Server-->>RxDB: 200 OK
     else refresh fails
         Auth-->>RxDB: null
-        RxDB->>Auth: clearInvalidAppAuth()
+        RxDB->>Auth: invalidateSession()
         RxDB->>RxDB: throw → RxDB retries later
         Note over RxDB: Token cleared from memory.<br/>User must re-authenticate.
     end
 ```
 
 **Files**:
-- `apps/web/src/core/rxdb/database.ts:400-410` — Pull handler 401 retry
-- `apps/web/src/core/rxdb/database.ts:441-453` — Push handler 401 retry
-- `apps/web/src/core/rxdb/database.ts:54-63` — `refreshAndGetToken()`
-- `apps/web/src/core/auth/session.ts` — `getAppAccessToken()` / `refreshAppAccessToken()` / `clearInvalidAppAuth()`
+- `apps/web/src/core/rxdb/database.ts` — Pull/push 401 retry and token refresh
+- `apps/web/src/core/auth/session.ts` — `getAccessToken()` / `refreshAccessToken()` / `invalidateSession()`
 
 ### RxDB reset (full local clear)
 
@@ -288,7 +288,7 @@ sequenceDiagram
     Trigger->>Timer: stopPeriodicResync()
     Trigger->>RxDB: clear sharedPullStreams Set
     Trigger->>RxDB: await db.close()
-    Trigger->>Dexie: removeRxDatabase('grocerun-v8', storage)
+    Trigger->>Dexie: removeRxDatabase(name, storage) // grocerun-{accountKey}-v9
     Dexie-->>Trigger: IndexedDB deleted
     Trigger->>RxDB: dbPromise = null
     Note over RxDB: Next getRxDb() call re-initialises from scratch
@@ -346,7 +346,7 @@ graph TB
     end
 
     subgraph RxDB["RxDB / Sync Layer (database.ts)"]
-        Singleton["getRxDb() → singleton<br/>grocerun-v8"]
+        Singleton["getRxDb() → singleton<br/>grocerun-{accountKey}-v9"]
         PullSubjects["6 per-collection pull Subjects<br/>(resync triggers)"]
         PullHandlers["pull.handler × 6<br/>batchSize: 50, retryTime: 10_000"]
         PushHandlers["push.handler × 2<br/>(item, listItem)"]
@@ -359,11 +359,11 @@ graph TB
     end
 
     subgraph Storage["Storage"]
-        Dexie["Dexie / IndexedDB<br/>grocerun-v8"]
+        Dexie["Dexie / IndexedDB<br/>grocerun-{accountKey}-v9"]
     end
 
     subgraph Auth["Auth"]
-        Tokens["core/auth/session.ts<br/>getAppAccessToken()<br/>refreshAppAccessToken()"]
+        Tokens["core/auth/session.ts<br/>getAccessToken()<br/>refreshAccessToken()"]
     end
 
     subgraph Diagnostics["Diagnostics"]
@@ -420,8 +420,8 @@ graph TB
    `'RESYNC'` into all six pull Subjects regardless of connectivity. Each pull handler
    independently fails on network error and retries after `retryTime`.
 4. **Token refresh is shared but single-shot**: Both pull and push handlers use the same
-   `refreshAndGetToken()` helper. On 401, both attempt one refresh and one retry. A
-   second 401 triggers `clearInvalidAppAuth()` — no further retries in that tick.
+   refresh helper (`refreshAccessToken()`). On 401, both attempt one refresh and one retry. A
+   second 401 triggers `invalidateSession()` — no further retries in that tick.
 5. **Diagnostics are fire-and-forget**: `emitDiagnostic()` iterates listeners
    synchronously. A crashing listener never propagates to the sync layer (try/catch
    wrapper in the bus).
@@ -465,7 +465,7 @@ type DiagnosticEvent =
 ```typescript
 // Shared state
 let dbPromise: Promise<GrocerunDatabase> | null = null        // cached singleton
-const RXDB_NAME = 'grocerun-v8'                               // IndexedDB database name
+let currentDbName: string | null = null                        // accountScopedDbName(accountKey) → grocerun-{accountKey}-v9
 let sharedSyncStreamOpened = false                             // SSE connection flag
 let periodicResyncTimer: ReturnType<typeof setInterval> | null  // polling timer handle
 let visibilityListenerAdded = false                            // one-time listener guard
@@ -561,7 +561,7 @@ stateDiagram-v2
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| Token expires while offline | Detected on first push/pull after reconnect | 401 handler attempts one `refreshAndGetToken()`. If refresh succeeds, retry succeeds. If refresh fails, `clearInvalidAppAuth()` runs — user must re-authenticate. | `database.ts:400-410`, `database.ts:441-453` |
+| Token expires while offline | Detected on first push/pull after reconnect | 401 handler attempts one `refreshAccessToken()`. If refresh succeeds, retry succeeds. If refresh fails, `invalidateSession()` runs — user must re-authenticate. | `database.ts`, `session.ts` |
 | Token refresh also fails | `refreshAndGetToken()` returns null | Push/pull handler throws. RxDB retries after `retryTime`. In the worst case, the user sees stale data until they re-authenticate. | `database.ts:54-63` |
 | SSE token param expired | SSE endpoint closes connection | EventSource auto-reconnects. New connection includes token from `getAccessToken()`. | `database.ts:524` |
 
@@ -591,7 +591,7 @@ stateDiagram-v2
 | File | What it covers | Status |
 |------|---------------|--------|
 | `apps/server/test/sync/item-push.spec.ts` | Push items: create, update, delete, restore-on-create, conflict detection | Written |
-| `apps/server/test/sync/listitem-push.spec.ts` | Push listItems: shopping lock violations, `updatedAt` pin, conflict detection | Written |
+| `apps/server/test/sync/listitem-push.spec.ts` | Push listItems: `LIST_COMPLETED` immutability, membership revocation, conflict detection | Written |
 | `apps/server/test/sync/sse-broadcast.spec.ts` | SSE broadcast service: register, notify, unregister | Written |
 
 ### E2E tests
@@ -649,8 +649,8 @@ Key debug and observability points:
   (238 lines).
 - `apps/web/src/core/lib/useRxMutation.ts` — Generic mutation hook for local-first
   collections (119 lines).
-- `apps/web/src/core/auth/session.ts` — `getAppAccessToken()` / `refreshAppAccessToken()`
-  used by sync handlers.
+- `apps/web/src/core/auth/session.ts` — `getAccessToken()` / `refreshAccessToken()` /
+  `invalidateSession()` used by sync handlers.
 - `apps/web/src/core/diagnostics/event-bus.ts` — Diagnostic event types and pub/sub bus
   (67 lines).
 - `apps/web/src/features/lists/hooks/useLists.ts` — Use-case hooks (useToggleItem,
@@ -663,8 +663,6 @@ Key debug and observability points:
   protocol, checkpoint pagination, push conflict detection, SSE + polling fallback.
 - [`wiki/technical-design/soft-delete-cascade.md`](./soft-delete-cascade.md) — Soft-delete
   lifecycle, cascade order, restore-on-create pattern, and tombstone window rationale.
-- [`wiki/technical-design/shopping-mode-lock.md`](./shopping-mode-lock.md) — Shopping lock
-  enforcement in sync push.
 - [`wiki/architecture/data-sync-and-concurrency.md`](../architecture/data-sync-and-concurrency.md) —
   High-level sync architecture and concurrency model.
 - [RxDB Replication](https://rxdb.info/replication.html) — Official RxDB replication

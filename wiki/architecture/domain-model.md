@@ -94,7 +94,6 @@ erDiagram
         string name
         string storeId FK
         string status
-        string assignedTo
         boolean deleted
         datetime deletedAt
         datetime createdAt
@@ -156,8 +155,8 @@ erDiagram
 
 - `List` represents a shopping list for a store.
 - `List.status` follows the `PLANNING -> SHOPPING -> COMPLETED` lifecycle.
-- `List.assignedTo` stores the Google OIDC subject of the active shopping lock
-  holder, not the internal database user ID.
+- Shopping is collaborative: any household member can edit `PLANNING` or
+  `SHOPPING` lists; `COMPLETED` lists are immutable.
 - `ListItem` joins a list to an item and records checked/purchased state.
 
 ### Invitations
@@ -190,13 +189,6 @@ unless explicitly dealing with tombstones/sync.
 Replicated models include `(updatedAt, id)` indexes. Sync pull uses that pair for
 deterministic pagination.
 
-### Shopping lock identity
-
-Shopping lock ownership uses Google OIDC `sub` because the frontend can compare
-it directly against the decoded ID token. Server services map Google identity to
-internal user IDs for persistence/authorization, but the lock holder remains an
-OIDC subject.
-
 ## Example Journeys
 
 ### New User
@@ -213,13 +205,11 @@ OIDC subject.
 ### Active Shopping
 
 ```text
-1. Household member starts a List.
-2. List status changes from PLANNING to SHOPPING.
-3. assignedTo is set to that member's Google OIDC subject.
-4. Lock holder checks off ListItems during the trip.
-5. Other household members can observe changes through sync, but lock checks
-   prevent competing active-trip edits.
-6. Lock holder completes or cancels the trip.
+1. Any household member starts a List.
+2. List status changes from PLANNING to SHOPPING (idempotent if already SHOPPING).
+3. Any household member can check off or update ListItems collaboratively during the trip.
+4. Changes converge across household members via RxDB sync and SSE resyncs.
+5. Any household member completes or cancels the trip; COMPLETED lists become immutable.
 ```
 
 ## Related Architecture Views

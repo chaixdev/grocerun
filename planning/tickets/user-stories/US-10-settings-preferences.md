@@ -22,7 +22,7 @@ Provide a settings area for user profile management, theme preferences, and hous
   - Delete households (for owners, if no other members)
 - **Sign Out**: Secure logout with session destruction
 - **Protected Access**: Settings page requires authentication
-- **Theme Toggle**: Dark/light/system mode via `next-themes` (`ModeToggle` component, `ThemeProvider` in root layout)
+- **Theme Toggle**: Dark/light/system mode (`ModeToggle` component, `ThemeProvider` in root layout)
 
 ### 🔲 Pending Features
 - Profile editing (name, avatar)
@@ -48,8 +48,8 @@ Provide a settings area for user profile management, theme preferences, and hous
 - See: [ADR-003: JWT Authentication](../../../wiki/adr/003-jwt-authentication.md)
 
 ## Related Documentation
-- [Test Scenarios (Archived)](../../archive/test-scenarios.md)
-- [Household Invitation System (Archived)](../../archive/household-invitation-system.md)
+- [ADR-003: JWT Authentication](../../../wiki/adr/003-jwt-authentication.md)
+- [Project Status](../PROJECT-STATUS.md)
 
 ---
 

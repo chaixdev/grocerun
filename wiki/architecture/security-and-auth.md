@@ -20,11 +20,13 @@ graph LR
 
 | Component | Responsibility |
 |---|---|
-| `core/auth/oidc.ts` | Singleton oidc-spa utilities and token shape validation. |
-| `routes/__root.tsx` | Bootstraps OIDC and persists live session data into the app auth facade. |
-| `core/auth/session.ts` | Central app auth facade for token/user access, refresh, and logout clearing. |
+| `core/auth/index.ts` | Public auth barrel exporting `useAuth()`, `requireAuth()`, and session helpers (`useOidc` is kept internal). |
+| `core/auth/use-auth.ts` | `useAuth()` React hook — sole React consumer of `useOidc()`, exposing normalized auth state and account-change reload. |
+| `core/auth/oidc.ts` | Singleton `oidc-spa` utilities and token shape validation. |
+| `routes/__root.tsx` | Bootstraps OIDC and mounts `OidcInitializationGate` / `AuthenticatedShell` via `useAuth()`. |
+| `core/auth/session.ts` | Imperative auth facade for token/user access, refresh, `getAccountKey()`, session lifecycle events, and logout clearing. |
 | `core/auth/token-cache.ts` | Bounded mobile restoration cache and logout re-seed guard. |
-| `core/auth/guard.ts` | Route guard accepting live OIDC or a fresh cached token. |
+| `core/auth/guard.ts` | `requireAuth()` route guard accepting live OIDC, a fresh cached token, or test-mode token. |
 | `core/lib/api.ts` | REST client attaching Bearer tokens. |
 | `core/rxdb/database.ts` | Sync token usage and SSE query-token construction. |
 
@@ -87,8 +89,6 @@ Authorization header for pull/push and REST endpoints.
 - Services must verify household/store/list membership before returning or
   mutating domain data.
 - Sync endpoints must enforce the same authorization as REST endpoints.
-- Shopping lock identity uses Google OIDC `sub` for frontend-comparable lock
-  ownership.
 
 ## Relevant Decisions and Rules
 

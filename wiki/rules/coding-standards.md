@@ -38,25 +38,25 @@ Prefer discriminated unions over `switch` on strings for multi-outcome results.
 
 **Correct:**
 ```typescript
-type LockResult =
+type ListEditResult =
   | { allowed: true }
-  | { allowed: false; reason: "not_shopping" | "locked_to_other" | "no_list" };
+  | { allowed: false; reason: "deleted" | "completed" };
 
-function checkLock(list: List, user: User): LockResult {
-  if (list.status !== "SHOPPING") return { allowed: false, reason: "not_shopping" };
-  if (list.assignedTo !== user.sub) return { allowed: false, reason: "locked_to_other" };
+function checkListEditable(list: List): ListEditResult {
+  if (list.deleted) return { allowed: false, reason: "deleted" };
+  if (list.status === "COMPLETED") return { allowed: false, reason: "completed" };
   return { allowed: true };
 }
 ```
 
 **Incorrect:**
 ```typescript
-function checkLock(list: List, user: User): boolean {
-  if (list.status !== "SHOPPING") return false;
-  if (list.assignedTo !== user.sub) return false;
+function checkListEditable(list: List): boolean {
+  if (list.deleted) return false;
+  if (list.status === "COMPLETED") return false;
   return true;
 }
-// Caller has no idea *why* the lock failed.
+// Caller has no idea *why* editing was blocked.
 ```
 
 ### 1.3 Zod Validation
@@ -156,8 +156,8 @@ async findOne(@Param("id") id: string) {
     message: "Item must belong to a section",
   });
   ```
-- Service methods that check auth/access should be named `assert*` to
-  signal they throw on failure (e.g., `assertOwnership`, `assertShoppingLock`).
+- Service methods that check auth/access should be named `assert*` or `verify*` to
+  signal they throw on failure (e.g., `assertOwnership`, `verifyStoreAccess`).
 
 ### 2.2 Client (React)
 
@@ -201,23 +201,26 @@ not HTTP errors, when an operation is blocked.
 
 **Correct:**
 ```typescript
-async pushItems(items: PushItem[]) {
-  for (const item of items) {
-    const lock = checkShoppingLock(item.listId, currentUser);
-    if (!lock.allowed) {
-      return [{ id: item.id, conflict: true, reason: lock.reason }];
+async pushListItems(rows: PushRow[], userId: string) {
+  const conflicts: SyncDocument[] = [];
+  for (const row of rows) {
+    if (list.status === "COMPLETED") {
+      conflicts.push(
+        withConflictReason({ id: row.id, updatedAt: new Date().toISOString(), _deleted: true }, "LIST_COMPLETED"),
+      );
+      continue;
     }
     // ... process
   }
+  return conflicts;
 }
 ```
 
 **Incorrect:**
 ```typescript
-async pushItems(items: PushItem[]) {
-  for (const item of items) {
-    const lock = checkShoppingLock(item.listId, currentUser);
-    if (!lock.allowed) throw new ForbiddenException(); // Breaks RxDB protocol
+async pushListItems(rows: PushRow[], userId: string) {
+  for (const row of rows) {
+    if (list.status === "COMPLETED") throw new BadRequestException(); // Breaks RxDB protocol
   }
 }
 ```
@@ -316,7 +319,7 @@ required test scenarios per feature type, and Playwright conventions.
 | [nestjs.md](./nestjs.md) | NestJS: modules, controllers, services |
 | [react.md](./react.md) | React: components, hooks, state architecture |
 | [rxdb.md](./rxdb.md) | RxDB: replication, local-first, offline |
-| [auth.md](./auth.md) | Auth: OIDC, JWT, guards, lock identity |
+| [auth.md](./auth.md) | Auth: OIDC, JWT, guards, household access |
 | [monorepo-boundaries.md](./monorepo-boundaries.md) | Imports, shared code, wiki hierarchy |
 | [testing-standards.md](./testing-standards.md) | Test pyramid, integration tests, Playwright |
 | [production-quality.md](./production-quality.md) | Performance, observability, reliability |

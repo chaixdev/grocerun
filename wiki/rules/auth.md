@@ -45,15 +45,14 @@ Google OIDC → ID Token → /api/token → JWT Access Token → Bearer header
 - Cross-household access MUST return 403 (Forbidden), not 404 (Not Found).
   Returning 404 leaks the existence of resources in other households.
 
-### Shopping Lock Identity
-- `list.assignedTo` stores the Google OIDC `sub` (not the database
-  `userId`) because the frontend only has access to
-  `oidc.decodedIdToken.sub`.
-- `checkShoppingLock()` must compare `oidc.decodedIdToken.sub` against
-  `list.assignedTo`, not `userId`.
-
 ## 3. Frontend (React)
 
+- Public auth facade at `@/core/auth` (`apps/web/src/core/auth/index.ts`):
+  - React components must use `useAuth()` (`use-auth.ts`) — `useOidc` is
+    kept internal to `use-auth.ts` and never imported directly by components.
+  - Imperative code (`api.ts`, `database.ts`, `guard.ts`) uses helpers from
+    `session.ts` (`getAccessToken()`, `refreshAccessToken()`,
+    `isAuthenticated()`, `getAccountKey()`, `logout()`, `invalidateSession()`).
 - `oidc-spa` singleton at `@/core/auth/oidc.ts` — one OIDC client
   instance for the entire app.
 - Token stored in memory (never localStorage for the primary token).
@@ -69,8 +68,8 @@ Google OIDC → ID Token → /api/token → JWT Access Token → Bearer header
 
 ## 4. Route Guards
 
-- `enforceAppLogin` guard at `@/core/auth/guard.ts` wraps all authenticated
-  routes in TanStack Router.
+- `requireAuth` guard at `@/core/auth/guard.ts` (re-exported from
+  `@/core/auth`) wraps all authenticated routes in TanStack Router.
 - Routes that don't require auth should be explicitly marked (e.g., login
   page, public landing pages).
 
@@ -87,8 +86,8 @@ The `auth.guard.ts` has a built-in test-mode bypass (lines 47-61) that
 recognizes test tokens signed with a known secret — this avoids breaking
 controller DI bindings that `overrideGuard` corrupts in vitest.
 
-Similarly on the frontend, mocking `session` or `hasAppAuth` in unit tests
-(e.g., `guard.test.ts` line 5-7) should be avoided in favour of
+Similarly on the frontend, mocking `session` or `isAuthenticated` in unit tests
+should be avoided in favour of
 integration-level tests that exercise the full auth path.
 
 **Always use `makeTestToken()` from the server test helpers instead.**
@@ -97,20 +96,8 @@ integration-level tests that exercise the full auth path.
 Returning 404 when a user accesses a resource in a household they don't
 belong to leaks the existence of that resource. The `AccessService`
 correctly throws `ForbiddenException` for cross-household access
-(`access.service.ts` line 33, 57). Never user `NotFoundException` for
+(`access.service.ts` line 32, 56). Never use `NotFoundException` for
 authorization failures.
-
-### Comparing `list.assignedTo` Against DB `userId` Instead of OIDC `sub`
-The shopping lock field `list.assignedTo` stores the Google OIDC `sub`,
-not the internal database `userId`. Passing the wrong ID to
-`checkShoppingLock()` or `assertShoppingLock()` results in stale or
-impossible-to-release locks.
-
-The `ListsService` correctly accepts both IDs as separate parameters
-(e.g., `startShopping(listId, userId, assignedToId)` at
-`lists.service.ts` line 391), passing `userId` for store access checks
-and `assignedToId` (i.e., `user.sub`) for the shopping lock. Always
-keep these two concepts distinct.
 
 ### Storing JWT in localStorage
 The primary JWT access token is held in memory only. The
@@ -131,32 +118,35 @@ operations through the NestJS backend, which holds server-side secrets.
 
 ## 7. Reference Implementation
 
-### Frontend OIDC Bootstrap
+### Frontend Auth Facade
+*   **Barrel:** `apps/web/src/core/auth/index.ts` — Single import surface (`useAuth`, `requireAuth`, session helpers).
+*   **React Hook:** `apps/web/src/core/auth/use-auth.ts`
+    *   `useAuth()`: Sole React consumer of `useOidc()`, normalizes auth state and triggers reload on account switch.
 *   **OIDC Singleton:** `apps/web/src/core/auth/oidc.ts`
-    *   Bootstrap utilities: Lines 20-26 (`bootstrapOidc`, `useOidc`, `getOidc`, `enforceLogin`, `OidcInitializationGate`)
-    *   ID token shape schema: Lines 27-34 (`decodedIdTokenSchema`)
+    *   `bootstrapOidc`, `getOidc`, `OidcInitializationGate`, `decodedIdTokenSchema`.
 
 ### Frontend Session Management
 *   **Session Facade:** `apps/web/src/core/auth/session.ts`
-    *   `hasAppAuth()`: Lines 22-25
-    *   `getAppAccessToken()`: Lines 27-34
-    *   `refreshAppAccessToken()`: Lines 36-44
-    *   `clearAppAuth()`: Lines 54-56
-    *   `persistLiveOidcSession()`: Lines 46-52
+    *   `isAuthenticated()`
+    *   `getAccessToken()`
+    *   `refreshAccessToken()`
+    *   `getAccountKey()`
+    *   `persistLiveSession()`
+    *   `logout()` / `invalidateSession()` / `onSessionChange()`
 
 ### Frontend Token Cache
 *   **Token Cache:** `apps/web/src/core/auth/token-cache.ts`
-    *   `writeCachedAuth()`: Lines 89-105
-    *   `readCachedAuth()`: Lines 107-130
-    *   `clearCachedAuth()`: Lines 40-42
-    *   `beginAuthLogout()`: Lines 77-83
-    *   `getCachedAccessToken()`: Lines 132-134
-    *   Cache expiry skew: Line 17 (`AUTH_CACHE_EXPIRY_SKEW_MS = 60_000`)
-    *   Logout re-seed block: Line 18 (`AUTH_LOGOUT_RESEED_BLOCK_MS = 30_000`)
+    *   `writeCachedAuth()`
+    *   `readCachedAuth()`
+    *   `clearCachedAuth()`
+    *   `beginAuthLogout()`
+    *   `getCachedAccessToken()`
+    *   Cache expiry skew: `AUTH_CACHE_EXPIRY_SKEW_MS = 60_000`
+    *   Logout re-seed block: `AUTH_LOGOUT_RESEED_BLOCK_MS = 30_000`
 
 ### Frontend Route Guard
 *   **Route Guard:** `apps/web/src/core/auth/guard.ts`
-    *   `enforceAppLogin()`: Lines 4-7
+    *   `requireAuth()`
 
 ### Server AuthGuard
 *   **AuthGuard:** `apps/server/src/auth/auth.guard.ts`
@@ -182,11 +172,8 @@ operations through the NestJS backend, which holds server-side secrets.
 
 ### Server Access Control
 *   **AccessService:** `apps/server/src/shared/access.service.ts`
-    *   `verifyStoreAccess()`: Lines 13-35
-    *   `verifyHouseholdAccess()`: Lines 41-59
-    *   `assertShoppingLock()`: Lines 65-81
-*   **Shopping Lock Check:** `apps/server/src/shared/shopping-lock.ts`
-    *   `checkShoppingLock()`: Lines 9-26
+    *   `verifyStoreAccess()`: Lines 12-34
+    *   `verifyHouseholdAccess()`: Lines 40-58
 
 ### Sync Access (Opaque 403)
 *   **Sync Service:** `apps/server/src/sync/sync.service.ts`

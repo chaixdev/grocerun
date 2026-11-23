@@ -99,10 +99,11 @@ function MyLegacyComponent() {
 
 ### Data hooks
 
-- `useRxQuery` for real-time RxDB queries (shopping mode).
-- `useQuery` from TanStack Query for server-fetched data (config/admin).
-- Never mix RxDB and React Query for the same data — choose one source
-  of truth per domain.
+- `useRxQuery` for reactive RxDB reads over the six replicated collections
+  (shopping lists, list items, items, sections, stores, households).
+- REST `api.get` / `useMutation` for non-replicated or server-authoritative
+  operations (e.g., invitations, user profile, store/list lifecycle actions
+  followed by RxDB resync).
 
 ## Component Conventions
 
@@ -113,16 +114,20 @@ function MyLegacyComponent() {
 - TanStack Router for routing; route files in `routes/`.
 - Form state managed by React Hook Form with Zod resolvers, not manual
   `useState` per field.
+- Auth state in components comes from `useAuth()` (`@/core/auth`), never
+  `useOidc()` directly.
 
 ## State Architecture
 
-- **RxDB** is the primary state layer for shopping-mode data (lists,
-  list items, items, sections, stores). Local-first writes with push
-  replication.
-- **TanStack Query** handles server-authoritative config/admin data
-  (households, invitations, store management screens).
-- **Zustand** or React context for ephemeral UI state only (active
-  tab, sidebar open/closed, etc.). Never for domain data.
+- **RxDB** is the reactive local read layer for replicated domain data
+  (lists, list items, items, sections, stores, households), with local-first
+  push replication for `item` and `listItem`.
+- **REST + `useMutation`** (`@/core/lib/useMutation.ts`, lightweight hook with
+  no React Query dependency) handles server-authoritative mutations
+  (households, invitations, stores, sections, list lifecycle transitions),
+  followed by RxDB/SSE resync.
+- **React state or context** for ephemeral UI state only (active tab, dialog
+  open/closed, etc.). Never for domain data.
 
 ## Styling
 
@@ -143,9 +148,10 @@ function MyLegacyComponent() {
 - **useState per form field:** Do not manage individual form fields with
   `useState`. Use React Hook Form + Zod resolver instead. Example of the
   correct pattern is `HouseholdForm.tsx` (see Reference Implementation).
-- **Mixing RxDB and React Query for the same data:** Choose one source of
-  truth per domain. RxDB for shopping-mode list data; TanStack Query for
-  config/admin data. Never fetch the same entity through both.
+- **Mixing REST mutations into local-first item flows:** `item` and `listItem`
+  edits during active list usage go through `useRxMutation` / RxDB local
+  writes so offline edits and optimistic UI stay consistent. Reserve REST
+  `useMutation` for server-authoritative operations.
 - **Inline API calls in components:** Never call `fetch` or `api.get`
   directly inside a component. Always extract into a custom hook
   (see `useLists.ts` mutation pattern).
@@ -201,9 +207,10 @@ function MyLegacyComponent() {
 - **debounce.ts:** `apps/web/src/core/lib/debounce.ts`
 - **time.ts:** `apps/web/src/core/lib/time.ts`
 
-### TanStack Router Routes
+### TanStack Router Routes & Auth
+- **Auth facade:** `apps/web/src/core/auth/index.ts` — `useAuth()`, `requireAuth()`, and session helpers (`useOidc` kept internal to `use-auth.ts`)
 - **Login route + guard:** `apps/web/src/routes/login.tsx` — Lines 5-12 (`beforeLoad` with redirect)
-- **Auth guard:** `apps/web/src/core/auth/guard.ts` — `enforceAppLogin()` (7 lines)
+- **Auth guard:** `apps/web/src/core/auth/guard.ts` — `requireAuth()`
 - **Lists index:** `apps/web/src/routes/lists.tsx` — Loading, error, and empty state handling (58 lines)
 - **List detail:** `apps/web/src/routes/lists_.$listId.tsx` — Loading, error, and data states (75 lines)
 - **Router config:** `apps/web/src/router.ts` — `createRouter` with `defaultPendingComponent`

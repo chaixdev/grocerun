@@ -185,5 +185,4 @@ await itemInput.fill('Milk');
 ## References
 
 - [ADR 008: Testing Strategy Revision](../adr/008-testing-strategy-revision.md)
-- [Testing Approach Audit](../../planning/reviews/2026-06-10_testing-approach-audit.md)
 - [Coding Standards](./coding-standards.md) (for non-testing conventions)

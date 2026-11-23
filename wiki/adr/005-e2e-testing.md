@@ -63,7 +63,7 @@ After completing Phase 2 (NestJS API migration) and database consolidation, we n
 - ✅ **Native TypeScript** - First-class TypeScript support
 - ✅ **Complements Playwright** - Different testing layers, no overlap
 
-**See [Testing Tool Evaluation](../planning/testing-tool-evaluation.md) for comprehensive analysis of why Playwright beats Cypress for local-first architecture.**
+**See [Testing Tool Evaluation](./005b-testing-tool-evaluation.md) for comprehensive analysis of why Playwright beats Cypress for local-first architecture.**
 
 ### Architecture
 
@@ -242,7 +242,7 @@ export default defineConfig({
 - ❌ **Paid parallelization** - $75/month (Playwright is free)
 - ❌ **Iframe limitations** - Issues with service workers and storage APIs
 
-**Decision:** Excellent for traditional SSR apps, but inadequate for local-first architecture. **See [Testing Tool Evaluation](../planning/testing-tool-evaluation.md) for detailed comparison.**
+**Decision:** Excellent for traditional SSR apps, but inadequate for local-first architecture. **See [Testing Tool Evaluation](./005b-testing-tool-evaluation.md) for detailed comparison.**
 
 ### 2. Vitest + Testing Library ✅ (Adopted for Units)
 
@@ -444,8 +444,8 @@ jobs:
 
 ## References
 
-- **[Testing Tool Evaluation](../planning/testing-tool-evaluation.md)** - Comprehensive analysis of why Playwright beats Cypress for local-first
-- [Test Scenarios](../../planning/tickets/test-scenarios.md) - Detailed test case specifications (79 scenarios)
+- **[Testing Tool Evaluation](./005b-testing-tool-evaluation.md)** - Comprehensive analysis of why Playwright beats Cypress for local-first
+- `test-scenarios.md` (retired to git history) - Detailed test case specifications (79 scenarios)
 - [Playwright Documentation](https://playwright.dev/docs/intro)
 - [Vitest Documentation](https://vitest.dev/guide/)
 - [RxDB Testing Guide](https://rxdb.info/testing.html)

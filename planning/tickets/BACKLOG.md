@@ -3,7 +3,7 @@
 > **Canonical source of truth:** Exported from Plane (`GROCERUN-1`..`GROCERUN-73`, 67 items) on **2026-08-20** and reconciled against repository state on **2026-11-23**. **In-repo markdown is now the single source of truth** (replacing Plane). `GROCERUN-N` IDs are preserved for traceability across commits, branches, and docs.
 >
 > **Reconciliation notes:**
-> - `GROCERUN-62` was still `Todo` in the Plane export, but implementation, review, and E2E isolation tests landed on `main` (2026-08-20; archived at [`planning/archive/grocerun-62-account-scoped-rxdb.md`](../archive/grocerun-62-account-scoped-rxdb.md)). Listed in **Completed & Cancelled History**.
+> - `GROCERUN-62` was still `Todo` in the Plane export, but implementation, review, and E2E isolation tests landed on `main` (2026-08-20; completed in `5098d78`, retired to git history). Listed in **Completed & Cancelled History**.
 > - `GROCERUN-61` was `In Progress` in Plane; code and regression tests landed on `main` (per 2026-08-04 updates), awaiting only final closeout/verification if desired.
 > - `GROCERUN-65` Stage A (contract) is Done; Stage B (`GROCERUN-65B`) is unblocked by `GROCERUN-62` and ready next.
 
@@ -248,7 +248,7 @@ Execution order, entry/exit gates, and collision rules are governed by [`archite
 | **GROCERUN-44** | Free-text comment field on shopping list items | 2026-06-18 | Added optional `note` column on `Item` across Prisma, sync, RxDB, edit dialog, and list row popover. |
 | **GROCERUN-49** | Verify OIDC client-secret flow before AWS exposure | 2026-06-23 | Audited `docker-entrypoint.sh` and confirmed/secured PKCE token flow so no OIDC client secret leaks to the browser. |
 | **GROCERUN-51** | Validated Config Module replacing scattered `process.env` reads | 2026-08-04 | Replaced scattered `process.env` reads with a Zod-validated config module failing fast at boot. |
-| **GROCERUN-62** | Isolate RxDB data by authenticated account | 2026-08-20 *(reconciled)* | Implemented `grocerun-{accountKey}-v9` DB naming, teardown-on-switch in `getRxDb()`/`resetRxDb()`, unit tests, and E2E `account-switch.spec.ts` ([archived plan](../archive/grocerun-62-account-scoped-rxdb.md)). |
+| **GROCERUN-62** | Isolate RxDB data by authenticated account | 2026-08-20 *(reconciled)* | Implemented `grocerun-{accountKey}-v9` DB naming, teardown-on-switch in `getRxDb()`/`resetRxDb()`, unit tests, and E2E `account-switch.spec.ts` (completed in `5098d78`, retired to git history). |
 | **GROCERUN-63** | Validate sync inputs and remove client-clock authority | 2026-08-13 | Added Zod validation on pull/push, server-authoritative timestamps/checkpoints, canonical-parent checks, and typed conflict reasons (`LIST_COMPLETED`, `MEMBERSHIP_REVOKED`, `CONCURRENT_EDIT`). |
 | **GROCERUN-64** | Replace exclusive shopping lock with collaborative shopping | 2026-08-04 | Dropped `assignedTo` and `shopping-lock.ts`, enabled multi-member collaborative edits on `PLANNING`/`SHOPPING` lists, migrated RxDB `listSchema` v0→v1, and updated docs/E2E. |
 | **GROCERUN-68** | Define maximum offline window and forced sync rebase | 2026-08-05 | Codified 6 offline/rebase policies in ADR 007 Refinements (including 15-day tombstone window and stale-checkpoint forced re-pull). |

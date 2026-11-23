@@ -77,9 +77,7 @@ grocerun/
 │   └── development/  # Developer guides & workflows
 ├── planning/         # Work-in-progress & speculative
 │   ├── tickets/      # Active tickets, user stories, programme playbook
-│   ├── brainstorm/   # Solution exploration
-│   ├── reviews/      # Code review output
-│   └── archive/      # Completed phase docs and historical plans
+│   └── brainstorm/   # Solution exploration
 ├── .opencode/        # Agent skills, commands, config
 └── AGENTS.md         # Agent guide
 ```
@@ -100,7 +98,7 @@ All 5 phases of the evolutive migration are delivered:
 
 **v1.0.0 released** June 17, 2026 — 544 files changed, 10 ADRs, Docker deployment to ghcr.io.
 
-Phase migration docs are archived in `planning/archive/phase-migration/`.
+Phase migration docs were retired after `1.0.0` (preserved in git history).
 
 ---
 
@@ -263,7 +261,7 @@ PORT=3001
 ### Core Code — Backend (`apps/server/`)
 - `src/sync/` — Sync engine (push/pull/stream + SSE broadcast)
 - `src/sync/collections/` — Per-collection sync handlers
-- `src/shared/` — Shared services (AccessService, CascadeSoftDelete, NotificationService)
+- `src/shared/` — Shared services (AccessService, CascadeSoftDelete, SseSyncBroadcastService, SseBroadcastService)
 - `src/auth/` — JWT validation, auth guard
 - `prisma/schema.prisma` — Database schema
 
