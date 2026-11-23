@@ -70,16 +70,17 @@ The six collections split into two categories:
 
 Each collection's replication goes through these phases:
 
-```mermaid
-stateDiagram-v2
-    [*] --> Idle : db.addCollections()
-    Idle --> InitialPull : resyncAll()
-    InitialPull --> LiveStreaming : pull batch 0 (no checkpoint)
-    LiveStreaming --> Pulling : SSE event / periodic timer / visibility change
-    Pulling --> LiveStreaming : pull batch N (with checkpoint)
-    LiveStreaming --> Error : network failure / 401 / server error
-    Error --> LiveStreaming : retryTime (10s) / successful retry
-    LiveStreaming --> Idle : db.destroy() / window close
+```plantuml
+@startuml
+[*] --> Idle : db.addCollections()
+Idle --> InitialPull : resyncAll()
+InitialPull --> LiveStreaming : pull batch 0 (no checkpoint)
+LiveStreaming --> Pulling : SSE event / periodic timer / visibility change
+Pulling --> LiveStreaming : pull batch N (with checkpoint)
+LiveStreaming --> Error : network failure / 401 / server error
+Error --> LiveStreaming : retryTime (10s) / successful retry
+LiveStreaming --> Idle : db.destroy() / window close
+@enduml
 ```
 
 Key transitions:
@@ -100,27 +101,26 @@ Key transitions:
 
 ### Re-pull trigger flow
 
-```mermaid
-graph TB
-    subgraph Triggers["Re-pull Triggers"]
-        SSE["SSE EventSource<br/>/api/v1/sync/stream"]
-        Timer["setInterval(resyncAll, 5000)<br/>periodic fallback"]
-        Vis["visibilitychange → visible<br/>browser tab focus"]
-        REST["REST mutation response<br/>(resyncXxx() call after mutation)"]
-    end
-
-    subgraph Client["Client (browser)"]
-        Subjects["6 per-collection pull Subjects<br/>(Rx.Subject)"]
-        RxDB["RxDB replicateRxCollection()"]
-        DB["Dexie / IndexedDB"]
-    end
-
-    SSE -->|"RESYNC / SYNC_CHANGED"| Subjects
-    Timer --> Subjects
-    Vis --> Subjects
-    REST -->|"resyncSections(), resyncLists(), etc."| Subjects
-    Subjects -->|"emit 'RESYNC'"| RxDB
-    RxDB -->|"pull.handler → GET /sync/:collection/pull"| DB
+```plantuml
+@startuml
+package "Re-pull Triggers" {
+[SSE EventSource\n/api/v1/sync/stream] as SSE
+[setInterval(resyncAll, 5000)\nperiodic fallback] as Timer
+[visibilitychange → visible\nbrowser tab focus] as Vis
+[REST mutation response\n(resyncXxx() call after mutation)] as REST
+}
+package "Client (browser)" {
+[6 per-collection pull Subjects\n(Rx.Subject)] as Subjects
+[RxDB replicateRxCollection()] as RxDB
+[Dexie / IndexedDB] as DB
+}
+SSE --> Subjects : RESYNC / SYNC_CHANGED
+Timer --> Subjects
+Vis --> Subjects
+REST --> Subjects : resyncSections(), resyncLists(), etc.
+Subjects --> RxDB : emit 'RESYNC'
+RxDB --> DB : pull.handler → GET /sync/:collection/pull
+@enduml
 ```
 
 **File**: `apps/web/src/core/rxdb/database.ts:523-581` — SSE connection setup and event
@@ -131,37 +131,31 @@ mutation responses.
 
 ### Pull (normal flow)
 
-```mermaid
-sequenceDiagram
-    participant Rx as RxDB Client
-    participant Ctrl as sync.controller.ts
-    participant Svc as sync.service.ts
-    participant Pull as sync-helpers.ts
-    participant DB as Prisma → SQLite
-
-    Rx->>Ctrl: GET /sync/:collection/pull?updatedAt=...&id=...&batchSize=50
-    Note over Rx: checkpoint = last known (updatedAt, id)<br/>null on initial pull
-
-    Ctrl->>Ctrl: decode JWT → userId
-    Ctrl->>Svc: pull(collection, checkpoint, batchSize, userId)
-
-    Svc->>Pull: buildPullWhere(collection-specific filter, checkpoint)
-    Note over Pull: 1. base filter (accessible storeIds)<br/>2. tombstone window (deletedAt >= now - 30d)<br/>3. checkpoint pagination (updatedAt > cp OR (updatedAt = cp AND id > cp))
-
-    Svc->>DB: findMany({ where, orderBy, take: batchSize + 1 })
-    DB-->>Svc: rows[]
-
-    alt rows.length > batchSize
-        Svc->>Pull: computeCheckpoint(rows[batchSize - 1])
-        Note over Svc: checkpoint = { id, updatedAt } from last row
-    else rows.length <= batchSize
-        Svc->>Svc: checkpoint = null (no more data)
-    end
-
-    Svc-->>Ctrl: { documents: SyncDocument[], checkpoint }
-    Ctrl-->>Rx: 200 JSON response
-
-    Note over Rx: RxDB stores checkpoint locally<br/>next pull resumes from here
+```plantuml
+@startuml
+participant \"RxDB Client\" as Rx
+participant \"sync.controller.ts\" as Ctrl
+participant \"sync.service.ts\" as Svc
+participant \"sync-helpers.ts\" as Pull
+participant \"Prisma → SQLite\" as DB
+Rx->Ctrl: GET /sync/:collection/pull?updatedAt=...&id=...&batchSize=50
+Note over Rx: checkpoint = last known (updatedAt, id)\nnull on initial pull
+Ctrl->Ctrl: decode JWT → userId
+Ctrl->Svc: pull(collection, checkpoint, batchSize, userId)
+Svc->Pull: buildPullWhere(collection-specific filter, checkpoint)
+Note over Pull: 1. base filter (accessible storeIds)\n2. tombstone window (deletedAt >= now - 30d)\n3. checkpoint pagination (updatedAt > cp OR (updatedAt = cp AND id > cp))
+Svc->DB: findMany({ where, orderBy, take: batchSize + 1 })
+DB-->Svc: rows[]
+alt rows.length > batchSize
+Svc->Pull: computeCheckpoint(rows[batchSize - 1])
+Note over Svc: checkpoint = { id, updatedAt } from last row
+else rows.length <= batchSize
+Svc->Svc: checkpoint = null (no more data)
+end
+Svc-->Ctrl: { documents: SyncDocument[], checkpoint }
+Ctrl-->Rx: 200 JSON response
+Note over Rx: RxDB stores checkpoint locally\nnext pull resumes from here
+@enduml
 ```
 
 **Files**:
@@ -174,62 +168,56 @@ sequenceDiagram
 Only `item` and `listItem` execute push. All other collections return empty arrays from
 their push handlers (`apps/server/src/sync/sync.service.ts:91-107`).
 
-```mermaid
-sequenceDiagram
-    participant Rx as RxDB Client (local write)
-    participant Ctrl as sync.controller.ts
-    participant Svc as sync.service.ts
-    participant Handler as collection-specific push<br/>(e.g., list-item-sync.ts)
-    participant DB as Prisma → SQLite
-    participant SSE as SseBroadcastService
-
-    Note over Rx: User mutates item or listItem offline-first
-    Rx->>Rx: write to IndexedDB (optimistic)
-    Note over Rx: Next replication tick
-
-    Rx->>Ctrl: POST /sync/:collection/push
-    Note over Rx, Ctrl: Body: PushRow[]<br/>{ assumedMasterState, newDocumentState, ... }
-
-    Ctrl->>Ctrl: decode JWT → userId
-    Ctrl->>Svc: push(collection, rows, userId)
-    Svc->>Handler: pushItems(deps, rows, userId) / pushListItems(deps, rows, userId)
-
-    loop for each row
-        Handler->>DB: find current server state (by id)
-        alt row is DELETE
-            Handler->>DB: soft-delete (deleted=true, deletedAt=now)
-            Note over Handler: Server-side soft-delete preserves referential integrity
-        else row is CREATE or UPDATE
-            Handler->>DB: find matching soft-deleted row (restore-on-create)
-            alt soft-deleted row found
-                Handler->>DB: restore (deleted=false, deletedAt=null)
-            else no soft-deleted row
-                Handler->>DB: upsert
-            end
-        end
-
-        Note over Handler: Conflict detection:
-        alt assumedMasterState.updatedAt !== current.updatedAt
-            Note over Handler: CONFLICT – server state diverged
-            Handler-->>Rx: push back server state as conflict doc
-        else assumedMasterState.updatedAt === current.updatedAt
-            Note over Handler: ACCEPT – no conflict
-            Handler->>DB: write new state, pin updatedAt to client value
-        end
-    end
-
-    Handler->>Svc: resolve household member IDs from push rows
-    Svc-->>SSE: notifyChanged(affectedUserIds, { collections, reason: 'push' })
-
-    alt conflicts exist
-        SSE-->>Rx: SYNC_CHANGED (re-pull to reconcile)
-        Svc-->>Ctrl: { conflicts: SyncDocument[] }
-        Ctrl-->>Rx: 200 JSON with conflicts
-        Note over Rx: RxDB replays conflict tombstones locally<br/>re-pull picks up server-authoritative state
-    else no conflicts
-        Svc-->>Ctrl: { conflicts: [] }
-        Ctrl-->>Rx: 200 JSON (empty conflicts)
-    end
+```plantuml
+@startuml
+participant \"RxDB Client (local write)\" as Rx
+participant \"sync.controller.ts\" as Ctrl
+participant \"sync.service.ts\" as Svc
+participant \"collection-specific push\n(e.g., list-item-sync.ts)\" as Handler
+participant \"Prisma → SQLite\" as DB
+participant \"SseBroadcastService\" as SSE
+Note over Rx: User mutates item or listItem offline-first
+Rx->Rx: write to IndexedDB (optimistic)
+Note over Rx: Next replication tick
+Rx->Ctrl: POST /sync/:collection/push
+Note over Rx, Ctrl: Body: PushRow[]\n{ assumedMasterState, newDocumentState, ... }
+Ctrl->Ctrl: decode JWT → userId
+Ctrl->Svc: push(collection, rows, userId)
+Svc->Handler: pushItems(deps, rows, userId) / pushListItems(deps, rows, userId)
+loop for each row
+Handler->DB: find current server state (by id)
+alt row is DELETE
+Handler->DB: soft-delete (deleted=true, deletedAt=now)
+Note over Handler: Server-side soft-delete preserves referential integrity
+else row is CREATE or UPDATE
+Handler->DB: find matching soft-deleted row (restore-on-create)
+alt soft-deleted row found
+Handler->DB: restore (deleted=false, deletedAt=null)
+else no soft-deleted row
+Handler->DB: upsert
+end
+end
+Note over Handler: Conflict detection:
+alt assumedMasterState.updatedAt !== current.updatedAt
+Note over Handler: CONFLICT – server state diverged
+Handler-->Rx: push back server state as conflict doc
+else assumedMasterState.updatedAt === current.updatedAt
+Note over Handler: ACCEPT – no conflict
+Handler->DB: write new state, pin updatedAt to client value
+end
+end
+Handler->Svc: resolve household member IDs from push rows
+Svc-->SSE: notifyChanged(affectedUserIds, { collections, reason: 'push' })
+alt conflicts exist
+SSE-->Rx: SYNC_CHANGED (re-pull to reconcile)
+Svc-->Ctrl: { conflicts: SyncDocument[] }
+Ctrl-->Rx: 200 JSON with conflicts
+Note over Rx: RxDB replays conflict tombstones locally\nre-pull picks up server-authoritative state
+else no conflicts
+Svc-->Ctrl: { conflicts: [] }
+Ctrl-->Rx: 200 JSON (empty conflicts)
+end
+@enduml
 ```
 
 **Files**:
@@ -242,43 +230,37 @@ sequenceDiagram
 
 ### SSE stream (real-time trigger)
 
-```mermaid
-sequenceDiagram
-    participant Rx as RxDB Client
-    participant SSE as sync.controller.ts<br/>(stream endpoint)
-    participant Broadcast as SseBroadcastService
-    participant REST as REST services
-    participant Timer as Server heartbeat
-
-    Rx->>SSE: GET /api/v1/sync/stream?token=...
-    Note over SSE: EventSource can't use headers<br/>token passed as query param
-    SSE->>SSE: decode JWT from query param
-    SSE->>Broadcast: register(userId, res)
-    Broadcast-->>SSE: unregister function
-
-    SSE-->>Rx: event: RESYNC\n(initial push on connect)
-    Rx->>Rx: emit 'RESYNC' to all pull Subjects
-
-    loop every 25 seconds
-        Timer->>SSE: send ': heartbeat\n\n'
-        SSE-->>Rx: (keeps connection alive)
-    end
-
-    Note over REST: External mutation occurs<br/>(e.g., PATCH /stores/:storeId)
-    REST->>Broadcast: notifyChanged(userIds, { collections: ['store'], reason: 'store-mutation' })
-    Broadcast-->>Rx: event: SYNC_CHANGED\n{ collections: ['store'] }
-
-    Rx->>Rx: emit 'RESYNC' to store pull Subject
-
-    Note over Rx: SSE connection drops
-    Rx->>Rx: close EventSource
-    Rx->>Rx: start setInterval(resyncAll, 5000)
-    Note over Rx: SSE reconnects after 5s
-
-    alt SSE reconnects
-        Rx->>SSE: GET /api/v1/sync/stream?token=... (new connection)
-        Rx->>Rx: stop periodic timer
-    end
+```plantuml
+@startuml
+participant \"RxDB Client\" as Rx
+participant \"sync.controller.ts\n(stream endpoint)\" as SSE
+participant \"SseBroadcastService\" as Broadcast
+participant \"REST services\" as REST
+participant \"Server heartbeat\" as Timer
+Rx->SSE: GET /api/v1/sync/stream?token=...
+Note over SSE: EventSource can't use headers\ntoken passed as query param
+SSE->SSE: decode JWT from query param
+SSE->Broadcast: register(userId, res)
+Broadcast-->SSE: unregister function
+SSE-->Rx: event: RESYNC\n(initial push on connect)
+Rx->Rx: emit 'RESYNC' to all pull Subjects
+loop every 25 seconds
+Timer->SSE: send ': heartbeat\n\n'
+SSE-->Rx: (keeps connection alive)
+end
+Note over REST: External mutation occurs\n(e.g., PATCH /stores/:storeId)
+REST->Broadcast: notifyChanged(userIds, { collections: ['store'], reason: 'store-mutation' })
+Broadcast-->Rx: event: SYNC_CHANGED\n{ collections: ['store'] }
+Rx->Rx: emit 'RESYNC' to store pull Subject
+Note over Rx: SSE connection drops
+Rx->Rx: close EventSource
+Rx->Rx: start setInterval(resyncAll, 5000)
+Note over Rx: SSE reconnects after 5s
+alt SSE reconnects
+Rx->SSE: GET /api/v1/sync/stream?token=... (new connection)
+Rx->Rx: stop periodic timer
+end
+@enduml
 ```
 
 **Files**:
@@ -289,98 +271,85 @@ sequenceDiagram
 
 ### Household removal (cascade delete via SSE)
 
-```mermaid
-sequenceDiagram
-    participant Rx as RxDB Client
-    participant SSE as sync.controller.ts
-    participant Broadcast as SseBroadcastService
-    participant REST as households.service.ts
-
-    REST->>REST: cascadeSoftDeleteHousehold(tx, householdId, now)
-    REST->>Broadcast: notifyHouseholdRemoved([userId], householdId)
-
-    Broadcast-->>Rx: event: HOUSEHOLD_REMOVED\n{ householdId }
-
-    Rx->>Rx: removeHouseholdSubtreeFromLocalDb(householdId)
-    Note over Rx: 1. find stores in household<br/>2. find sections, items, lists in each store<br/>3. delete listItems → lists → items → sections → stores → household<br/>4. Promise.allSettled for idempotent retry
+```plantuml
+@startuml
+participant \"RxDB Client\" as Rx
+participant \"sync.controller.ts\" as SSE
+participant \"SseBroadcastService\" as Broadcast
+participant \"households.service.ts\" as REST
+REST->REST: cascadeSoftDeleteHousehold(tx, householdId, now)
+REST->Broadcast: notifyHouseholdRemoved([userId], householdId)
+Broadcast-->Rx: event: HOUSEHOLD_REMOVED\n{ householdId }
+Rx->Rx: removeHouseholdSubtreeFromLocalDb(householdId)
+Note over Rx: 1. find stores in household\n2. find sections, items, lists in each store\n3. delete listItems → lists → items → sections → stores → household\n4. Promise.allSettled for idempotent retry
+@enduml
 ```
 
 **File**: `apps/web/src/core/rxdb/database.ts:583-629` — `removeHouseholdSubtreeFromLocalDb()`
 
 ## Layer Boundaries
 
-```mermaid
-graph TB
-    subgraph Client["Web Client (browser)"]
-        subgraph UI["UI Layer"]
-            Hooks["React hooks<br/>(useRxCollection, useRxQuery)"]
-        end
-
-        subgraph RxDB["RxDB Layer"]
-            DB["database.ts<br/>getRxDb() → singleton instance<br/>grocerun-{accountKey}-v9"]
-            PullSubjects["6 per-collection Rx Subjects<br/>(resync trigger)"]
-            PullHandlers["pull.handler × 6<br/>GET /sync/:collection/pull"]
-            PushHandlers["push.handler × 2<br/>(item, listItem)<br/>POST /sync/:collection/push"]
-            Schemas["schema.ts<br/>6 RxJsonSchema definitions"]
-            SSE["EventSource<br/>/api/v1/sync/stream"]
-        end
-
-        subgraph Storage["Storage"]
-            Dexie["Dexie / IndexedDB<br/>(persistent local store)"]
-        end
-
-        subgraph Auth["Auth"]
-            Tokens["core/auth/session.ts<br/>getAccessToken()<br/>refreshAccessToken()"]
-        end
-
-        UI --> RxDB
-        RxDB --> Storage
-        RxDB --> Auth
-    end
-
-    subgraph Server["NestJS Server"]
-        subgraph Transport["Transport"]
-            HTTP["HTTP (pull/push)"]
-            SSE_EP["SSE endpoint<br/>GET /sync/stream"]
-        end
-
-        subgraph Controllers["Controllers"]
-            SyncCtrl["sync.controller.ts<br/>pull(), push(), openStream()"]
-        end
-
-        subgraph Services["Services"]
-            SyncSvc["sync.service.ts<br/>dispatch to collection handlers"]
-            PullHelper["sync-helpers.ts<br/>buildPullWhere, computeCheckpoint"]
-            Broadcast["sse-broadcast.service.ts<br/>Map<userId, Set<Response>>"]
-        end
-
-        subgraph Handlers["Collection Handlers"]
-            ItemSync["sync/collections/item-sync.ts<br/>pushItems()"]
-            LI_Sync["sync/collections/list-item-sync.ts<br/>pushListItems()"]
-            Others["section/list/store/household<br/>(pull-only, push → [])"]
-        end
-
-        subgraph Shared["Shared"]
-            Access["shared/access.service.ts"]
-            Cascade["shared/cascade-soft-delete.ts"]
-        end
-
-        subgraph DB["Persistence"]
-            Prisma["Prisma ORM"]
-            SQLite["SQLite (dev) / PostgreSQL (prod)"]
-        end
-
-        Transport --> Controllers
-        Controllers --> Services
-        Services --> Handlers
-        Handlers --> DB
-        Handlers --> Shared
-        Handlers --> Broadcast
-        Broadcast --> SSE_EP
-    end
-
-    Client -- HTTPS --> Server
-    SSE -- text/event-stream --> Client
+```plantuml
+@startuml
+package "Web Client (browser)" {
+package "UI Layer" {
+[React hooks\n(useRxCollection, useRxQuery)] as Hooks
+}
+package "RxDB Layer" {
+[database.ts\ngetRxDb() → singleton instance\ngrocerun-{accountKey}-v9] as DB
+[6 per-collection Rx Subjects\n(resync trigger)] as PullSubjects
+[pull.handler × 6\nGET /sync/:collection/pull] as PullHandlers
+[push.handler × 2\n(item, listItem)\nPOST /sync/:collection/push] as PushHandlers
+[schema.ts\n6 RxJsonSchema definitions] as Schemas
+[EventSource\n/api/v1/sync/stream] as SSE
+}
+package "Storage" {
+[Dexie / IndexedDB\n(persistent local store)] as Dexie
+}
+package "Auth" {
+[core/auth/session.ts\ngetAccessToken()\nrefreshAccessToken()] as Tokens
+}
+UI --> RxDB
+RxDB --> Storage
+RxDB --> Auth
+}
+package "NestJS Server" {
+package "Transport" {
+[HTTP (pull/push)] as HTTP
+[SSE endpoint\nGET /sync/stream] as SSE_EP
+}
+package "Controllers" {
+[sync.controller.ts\npull(), push(), openStream()] as SyncCtrl
+}
+package "Services" {
+[sync.service.ts\ndispatch to collection handlers] as SyncSvc
+[sync-helpers.ts\nbuildPullWhere, computeCheckpoint] as PullHelper
+[sse-broadcast.service.ts\nMap<userId, Set<Response>>] as Broadcast
+}
+package "Collection Handlers" {
+[sync/collections/item-sync.ts\npushItems()] as ItemSync
+[sync/collections/list-item-sync.ts\npushListItems()] as LI_Sync
+[section/list/store/household\n(pull-only, push → [])] as Others
+}
+package "Shared" {
+[shared/access.service.ts] as Access
+[shared/cascade-soft-delete.ts] as Cascade
+}
+package "Persistence" {
+[Prisma ORM] as Prisma
+[SQLite (dev) / PostgreSQL (prod)] as SQLite
+}
+Transport --> Controllers
+Controllers --> Services
+Services --> Handlers
+Handlers --> DB
+Handlers --> Shared
+Handlers --> Broadcast
+Broadcast --> SSE_EP
+}
+Client -- HTTPS --> Server
+SSE -- text/event-stream --> Client
+@enduml
 ```
 
 ### Boundary rules
@@ -633,8 +602,9 @@ class SseBroadcastService {
 
 | File | What it covers | Status |
 |------|---------------|--------|
-| `apps/web/test/core/rxdb/replication.spec.ts` | Pull handler construction, push handler construction, token refresh on 401, SSE event routing, periodic resync lifecycle | Unit tests (to be written — see `tests/` directory) |
-| `apps/web/test/core/rxdb/removeHousehold.spec.ts` | `removeHouseholdSubtreeFromLocalDb` cascade order and idempotent retry | Unit tests (to be written) |
+| `apps/web/src/core/rxdb/__tests__/account-scoping.test.ts` | Account-scoped DB naming (`grocerun-{accountKey}-v9`) and teardown on account change | Written |
+| `apps/web/src/core/rxdb/__tests__/sync-stream.test.ts` | SSE `SYNC_CHANGED` collection routing and `HOUSEHOLD_REMOVED` handling | Written |
+| *(planned)* `replication` / `removeHousehold` unit suites | Pull/push handler construction, 401 token refresh, subtree cascade retry | Planned (`apps/web/src/core/rxdb/__tests__/`) |
 
 ### Server-side tests
 
@@ -643,18 +613,18 @@ class SseBroadcastService {
 | `apps/server/test/sync/item-push.spec.ts` | Push items: create, update, delete, restore-on-create, conflict detection via `assumedMasterState` | Written |
 | `apps/server/test/sync/listitem-push.spec.ts` | Push listItems: create, update, delete, restore-on-create, `LIST_COMPLETED` / `MEMBERSHIP_REVOKED` / `DELETED` / `CONCURRENT_EDIT` / `DUPLICATE` conflicts | Written |
 | `apps/server/test/sync/unique-constraint-regression.spec.ts` | Regression tests for `@@unique([..., deleted])` constraint — ensures soft-deleted rows don't block new active rows | Written |
-| `apps/server/test/sync/pull-checkpoint.spec.ts` | Checkpoint-based pagination, `buildPullWhere` correctness, tombstone window boundary | Written |
+| `apps/server/test/sync/pull-all-collections.spec.ts` | Checkpoint-based pagination, `buildPullWhere` correctness, tombstone window boundary | Written |
 | `apps/server/test/sync/sse-broadcast.spec.ts` | SSE broadcast service: register, notifyChanged, notifyHouseholdRemoved, unregisterAll | Written |
-| `apps/server/test/sync/access-control.spec.ts` | Opaque error behaviour — same 403 for "not found" and "access denied" during sync pull | Written |
+| `apps/server/test/auth/household-access.spec.ts` | Opaque error behaviour — same 403 for "not found" and "access denied" during sync pull | Written |
 
 ### E2E tests
 
 | File | What it covers | Status |
 |------|---------------|--------|
-| `apps/e2e/tests/sync-push-pull.spec.ts` | Full round-trip: write locally → push → pull → verify server state | Written |
-| `apps/e2e/tests/sync-sse.spec.ts` | SSE connection, mutation triggers SYNC_CHANGED, client re-pulls | Written |
-| `apps/e2e/tests/sync-offline.spec.ts` | Offline writes queued locally, pushed on reconnect, conflicts resolved | Written |
-| `apps/e2e/tests/sync-household-removal.spec.ts` | Household deletion cascades via SSE → client removes subtree | Written |
+| `apps/e2e/tests/list-journey.spec.ts` | Full round-trip: write locally → push → pull → verify server state | Written |
+| `apps/e2e/tests/shopping-journey.spec.ts` | SSE connection, mutation triggers SYNC_CHANGED, client re-pulls | Written |
+| `apps/e2e/tests/shopping-journey.spec.ts` | Offline writes queued locally, pushed on reconnect, conflicts resolved | Written |
+| `apps/e2e/tests/account-switch.spec.ts` | Household deletion cascades via SSE → client removes subtree | Written |
 
 ### Running the tests
 
@@ -666,7 +636,7 @@ npx vitest run apps/server/test/sync/
 npm test -w apps/server
 
 # Web RxDB tests
-npx vitest run apps/web/test/core/rxdb/
+npx vitest run apps/web/src/core/rxdb/__tests__/
 
 # E2E sync tests (requires `npm run dev`)
 npx playwright test apps/e2e/tests/sync-*.spec.ts
@@ -742,11 +712,11 @@ There are three arguments for destroying the entire database on ANY scope shrink
   (61 lines).
 - `apps/server/src/shared/cascade-soft-delete.ts` — Cascade soft-delete functions used
   by REST services; sync pull queries respect the tombstone window.
-- [`wiki/technical-design/soft-delete-cascade.md`](./soft-delete-cascade.md) — Soft-delete
+- [`docs/technical-design/soft-delete-cascade.md`](./soft-delete-cascade.md) — Soft-delete
   lifecycle, cascade order, restore-on-create pattern, and tombstone window rationale.
-- [`wiki/technical-design/shopping-list-state-machine.md`](./shopping-list-state-machine.md) —
+- [`docs/technical-design/shopping-list-state-machine.md`](./shopping-list-state-machine.md) —
   List lifecycle (`PLANNING` / `SHOPPING` editable; `COMPLETED` immutable).
-- [`wiki/architecture/data-sync-and-concurrency.md`](../architecture/data-sync-and-concurrency.md) —
+- [`docs/constraints/local-first-and-sync.md`](../constraints/local-first-and-sync.md) —
   High-level sync architecture and concurrency model.
 - [RxDB Replication](https://rxdb.info/replication.html) — Official RxDB replication
   protocol documentation.

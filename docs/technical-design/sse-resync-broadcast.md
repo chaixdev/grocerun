@@ -27,21 +27,21 @@ The protocol prioritizes convergence over avoiding a redundant pull. A client th
 
 ## Connection Lifecycle
 
-```mermaid
-sequenceDiagram
-    participant C as "Web client"
-    participant A as "Auth guard"
-    participant S as "Sync controller"
-    participant B as "SSE broadcast service"
-
-    C->>A: "GET /sync/stream?token=JWT"
-    A->>S: "authenticated userId"
-    S->>C: "RESYNC event"
-    S->>B: "register user connection"
-    S->>C: "HEARTBEAT event every 15 seconds"
-    B->>C: "SYNC_CHANGED for every matching connection"
-    C->>C: "route event to affected RxDB pull streams"
-    C->>S: "incremental collection pull"
+```plantuml
+@startuml
+participant \""Web client"\" as C
+participant \""Auth guard"\" as A
+participant \""Sync controller"\" as S
+participant \""SSE broadcast service"\" as B
+C->A: "GET /sync/stream?token=JWT"
+A->S: "authenticated userId"
+S->C: "RESYNC event"
+S->B: "register user connection"
+S->C: "HEARTBEAT event every 15 seconds"
+B->C: "SYNC_CHANGED for every matching connection"
+C->C: "route event to affected RxDB pull streams"
+C->S: "incremental collection pull"
+@enduml
 ```
 
 `register(userId, response)` stores a response in `Map<userId, Set<Response>>` and returns a cleanup callback. The controller calls the callback and clears the heartbeat interval when the HTTP response closes. A user can have any number of connections; a broadcast writes to each response in that user's set.

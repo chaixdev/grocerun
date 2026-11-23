@@ -25,22 +25,22 @@ active (non-completed) list per store.
 
 - List item CRUD mechanics (toggle, quantity, add/remove) beyond their guard logic.
 - Catalog item creation and auto-learning (covered in
-  `wiki/technical-design/add-item-flow.md` once written).
 - RxDB replication and pull/push mechanics (covered in
-  [`wiki/architecture/data-sync-and-concurrency.md`](../architecture/data-sync-and-concurrency.md)).
+  [`docs/constraints/local-first-and-sync.md`](../constraints/local-first-and-sync.md)).
 - Household invitation and membership checks (covered by `AccessService` — see
   `apps/server/src/shared/access.service.ts`).
 
 ## State Model
 
-```mermaid
-stateDiagram-v2
-    [*] --> PLANNING : createList
-    PLANNING --> SHOPPING : startShopping
-    SHOPPING --> PLANNING : cancelShopping
-    SHOPPING --> COMPLETED : completeList
-    PLANNING --> COMPLETED : completeList
-    COMPLETED : immutable terminal state
+```plantuml
+@startuml
+[*] --> PLANNING : createList
+PLANNING --> SHOPPING : startShopping
+SHOPPING --> PLANNING : cancelShopping
+SHOPPING --> COMPLETED : completeList
+PLANNING --> COMPLETED : completeList
+COMPLETED : immutable terminal state
+@enduml
 ```
 
 ### State definitions
@@ -66,83 +66,82 @@ stateDiagram-v2
 
 ### PLANNING → SHOPPING (`startShopping`)
 
-```mermaid
-sequenceDiagram
-    participant FE as Frontend
-    participant SVC as lists.service.ts
-
-    FE->>SVC: POST /lists/:listId/start-shopping
-    Note over SVC: 1. Verify store access (userId)
-    alt status is SHOPPING
-        SVC-->>FE: { success: true } (idempotent no-op)
-    else status is COMPLETED or non-PLANNING
-        SVC-->>FE: 400 Bad Request
-    else status is PLANNING
-        Note over SVC: 2. UPDATE list SET status='SHOPPING'
-        Note over SVC: 3. SSE: byStore(storeId, ['list'], 'list-mutation')
-        SVC-->>FE: { success: true }
-    end
-    Note over FE: onSuccess: resyncLists() + resyncListItems()
+```plantuml
+@startuml
+participant \"Frontend\" as FE
+participant \"lists.service.ts\" as SVC
+FE->SVC: POST /lists/:listId/start-shopping
+Note over SVC: 1. Verify store access (userId)
+alt status is SHOPPING
+SVC-->FE: { success: true } (idempotent no-op)
+else status is COMPLETED or non-PLANNING
+SVC-->FE: 400 Bad Request
+else status is PLANNING
+Note over SVC: 2. UPDATE list SET status='SHOPPING'
+Note over SVC: 3. SSE: byStore(storeId, ['list'], 'list-mutation')
+SVC-->FE: { success: true }
+end
+Note over FE: onSuccess: resyncLists() + resyncListItems()
+@enduml
 ```
 
 ### SHOPPING → COMPLETED (`completeList`)
 
-```mermaid
-sequenceDiagram
-    participant FE as Frontend
-    participant SVC as lists.service.ts
-
-    FE->>SVC: POST /lists/:listId/complete
-    Note over SVC: 1. Fetch list with items
-    Note over SVC: 2. Verify store access (userId)
-    alt status is COMPLETED
-        SVC-->>FE: 400 Bad Request
-    else status is not COMPLETED
-        Note over SVC: 3. Transaction:<br/>a. SET status='COMPLETED'<br/>b. for each isChecked item: incr purchaseCount, set lastPurchased
-        Note over SVC: 4. SSE: byStore(...)
-        SVC-->>FE: { success: true }
-    end
-    Note over FE: onSuccess: resyncLists() + resyncListItems()
+```plantuml
+@startuml
+participant \"Frontend\" as FE
+participant \"lists.service.ts\" as SVC
+FE->SVC: POST /lists/:listId/complete
+Note over SVC: 1. Fetch list with items
+Note over SVC: 2. Verify store access (userId)
+alt status is COMPLETED
+SVC-->FE: 400 Bad Request
+else status is not COMPLETED
+Note over SVC: 3. Transaction:\na. SET status='COMPLETED'\nb. for each isChecked item: incr purchaseCount, set lastPurchased
+Note over SVC: 4. SSE: byStore(...)
+SVC-->FE: { success: true }
+end
+Note over FE: onSuccess: resyncLists() + resyncListItems()
+@enduml
 ```
 
 ### SHOPPING → PLANNING (`cancelShopping`)
 
-```mermaid
-sequenceDiagram
-    participant FE as Frontend
-    participant SVC as lists.service.ts
-
-    FE->>SVC: POST /lists/:listId/cancel-shopping
-    Note over SVC: 1. Fetch list
-    Note over SVC: 2. Verify store access (userId)
-    alt status is not SHOPPING
-        SVC-->>FE: 400 Bad Request
-    else status is SHOPPING
-        Note over SVC: 3. UPDATE list SET status='PLANNING'
-        Note over SVC: 4. SSE: byStore(...)
-        SVC-->>FE: { success: true }
-    end
+```plantuml
+@startuml
+participant \"Frontend\" as FE
+participant \"lists.service.ts\" as SVC
+FE->SVC: POST /lists/:listId/cancel-shopping
+Note over SVC: 1. Fetch list
+Note over SVC: 2. Verify store access (userId)
+alt status is not SHOPPING
+SVC-->FE: 400 Bad Request
+else status is SHOPPING
+Note over SVC: 3. UPDATE list SET status='PLANNING'
+Note over SVC: 4. SSE: byStore(...)
+SVC-->FE: { success: true }
+end
+@enduml
 ```
 
 ## Layer Boundaries
 
-```mermaid
-graph TB
-    subgraph Frontend["Frontend (apps/web/)"]
-        Hooks["useStartShopping / useCancelShopping / useCompleteList<br/>useLists.ts"]
-    end
-
-    subgraph Server["Server (apps/server/)"]
-        Ctrl["lists.controller.ts<br/>@Post(':listId/start-shopping') etc."]
-        Svc["lists.service.ts<br/>Guards: verifyStoreAccess + status checks"]
-        Access["shared/access.service.ts<br/>verifyStoreAccess() → HTTP exceptions"]
-        DB["Prisma ORM → SQLite"]
-    end
-
-    Frontend -->|"HTTP (Bearer JWT)"| Ctrl
-    Ctrl --> Svc
-    Svc --> Access
-    Svc --> DB
+```plantuml
+@startuml
+package "Frontend (apps/web/)" {
+[useStartShopping / useCancelShopping / useCompleteList\nuseLists.ts] as Hooks
+}
+package "Server (apps/server/)" {
+[lists.controller.ts\n@Post(':listId/start-shopping') etc.] as Ctrl
+[lists.service.ts\nGuards: verifyStoreAccess + status checks] as Svc
+[shared/access.service.ts\nverifyStoreAccess() → HTTP exceptions] as Access
+[Prisma ORM → SQLite] as DB
+}
+Frontend --> Ctrl : HTTP (Bearer JWT)
+Ctrl --> Svc
+Svc --> Access
+Svc --> DB
+@enduml
 ```
 
 ### Boundary rules
@@ -265,7 +264,7 @@ npx vitest run apps/server/test/lists/
 
 ### Test fixtures
 
-Tests use a shared test harness (`apps/server/test/helpers`):
+Tests use a shared test harness (`apps/server/test/helpers.ts`):
 - `createTestApp()` — boots a NestJS testing module with an isolated PostgreSQL
   database.
 - `seedBaseFixtures()` — creates a household, default user, and other seed data.
@@ -276,15 +275,15 @@ Each test creates its own store and section to avoid cross-test pollution.
 
 ## Related Docs
 
-- [Architecture: Domain Model](../architecture/domain-model.md) — Core entities
+- [Architecture: Domain Model](../diagrams/domain-model.puml) — Core entities
   and relationships (List, ListItem, Item, Store).
-- [Architecture: Data Sync and Concurrency](../architecture/data-sync-and-concurrency.md)
+- [Architecture: Data Sync and Concurrency](../constraints/local-first-and-sync.md)
   — RxDB replication, SSE-triggered resync, and conflict handling mechanics.
-- [Architecture: System Overview](../architecture/system-overview.md) — Broader
+- [Architecture: System Overview](../diagrams/system-overview.puml) — Broader
   system context for the SPA, API/server, and deployment.
-- [ADR 004: Phase 2 API Approach (Simple REST + Zod)](../adr/001-phase2-api-approach.md)
+- [ADR 004: Phase 2 API Approach (Simple REST + Zod)](../adr/gro-adr-001-phase2-api-approach.md)
   — Rationale for the REST API design used by these endpoints.
-- [ADR 007: Phase 4 Local-First Strategy](../adr/007-phase4-local-first-strategy.md)
+- [ADR 007: Phase 4 Local-First Strategy](../adr/gro-adr-007-phase4-local-first-strategy.md)
   — Rationale for RxDB and the local-first architecture.
 - `apps/server/src/lists/lists.service.ts` — All transition method implementations.
 - `apps/server/src/shared/access.service.ts` — Store and household access guards.

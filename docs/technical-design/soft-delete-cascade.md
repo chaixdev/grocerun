@@ -57,13 +57,14 @@ Every domain model has the same two fields:
 
 The state space for each domain row is:
 
-```mermaid
-stateDiagram-v2
-    [*] --> Active : create / upsert
-    Active --> SoftDeleted : soft-delete (deleted=true, deletedAt=now)
-    SoftDeleted --> Active : restore (deleted=false, deletedAt=null)
-    Active : deleted=false, deletedAt=null
-    SoftDeleted : deleted=true, deletedAt=set
+```plantuml
+@startuml
+[*] --> Active : create / upsert
+Active --> SoftDeleted : soft-delete (deleted=true, deletedAt=now)
+SoftDeleted --> Active : restore (deleted=false, deletedAt=null)
+Active : deleted=false, deletedAt=null
+SoftDeleted : deleted=true, deletedAt=set
+@enduml
 ```
 
 **Restore preserves the original ID.** When the application re-creates a previously
@@ -95,41 +96,34 @@ a parent List. Deleting a Store cascades to Lists, which cascade to ListItems.
 
 Called from `stores.service.ts:95` inside `prisma.$transaction`.
 
-```mermaid
-sequenceDiagram
-    participant Ctrl as stores.controller.ts
-    participant Svc as stores.service.ts
-    participant Cascade as cascade-soft-delete.ts
-    participant DB as Prisma → SQLite
-
-    Ctrl->>Svc: DELETE /stores/:storeId
-    Svc->>Svc: verifyStoreAccess(storeId, userId)
-    Svc->>Cascade: cascadeSoftDeleteStore(tx, storeId, now)
-    Note over Cascade: Inside prisma.$transaction
-
-    Cascade->>DB: findMany(list) WHERE storeId, deleted=false
-    DB-->>Cascade: listIds
-
-    alt listIds non-empty
-        Cascade->>DB: updateMany(listItem) WHERE listId IN listIds<br/>SET deleted=true, deletedAt=now
-        DB-->>Cascade: ok
-    end
-
-    Cascade->>DB: updateMany(list) WHERE storeId<br/>SET deleted=true, deletedAt=now
-    DB-->>Cascade: ok
-
-    Cascade->>DB: updateMany(item) WHERE storeId<br/>SET deleted=true, deletedAt=now
-    DB-->>Cascade: ok
-
-    Cascade->>DB: updateMany(section) WHERE storeId<br/>SET deleted=true, deletedAt=now
-    DB-->>Cascade: ok
-
-    Cascade->>DB: update(store) WHERE id=storeId<br/>SET deleted=true, deletedAt=now
-    DB-->>Cascade: ok
-
-    Cascade-->>Svc: complete
-    Svc->>Svc: notify.byHousehold(householdId, ['store','section'], 'store-mutation')
-    Svc-->>Ctrl: { success: true }
+```plantuml
+@startuml
+participant \"stores.controller.ts\" as Ctrl
+participant \"stores.service.ts\" as Svc
+participant \"cascade-soft-delete.ts\" as Cascade
+participant \"Prisma → SQLite\" as DB
+Ctrl->Svc: DELETE /stores/:storeId
+Svc->Svc: verifyStoreAccess(storeId, userId)
+Svc->Cascade: cascadeSoftDeleteStore(tx, storeId, now)
+Note over Cascade: Inside prisma.$transaction
+Cascade->DB: findMany(list) WHERE storeId, deleted=false
+DB-->Cascade: listIds
+alt listIds non-empty
+Cascade->DB: updateMany(listItem) WHERE listId IN listIds\nSET deleted=true, deletedAt=now
+DB-->Cascade: ok
+end
+Cascade->DB: updateMany(list) WHERE storeId\nSET deleted=true, deletedAt=now
+DB-->Cascade: ok
+Cascade->DB: updateMany(item) WHERE storeId\nSET deleted=true, deletedAt=now
+DB-->Cascade: ok
+Cascade->DB: updateMany(section) WHERE storeId\nSET deleted=true, deletedAt=now
+DB-->Cascade: ok
+Cascade->DB: update(store) WHERE id=storeId\nSET deleted=true, deletedAt=now
+DB-->Cascade: ok
+Cascade-->Svc: complete
+Svc->Svc: notify.byHousehold(householdId, ['store','section'], 'store-mutation')
+Svc-->Ctrl: { success: true }
+@enduml
 ```
 
 ### Household deletion (`cascadeSoftDeleteHousehold`)
@@ -137,34 +131,30 @@ sequenceDiagram
 Called from `households.service.ts:122` inside `prisma.$transaction`, but only when
 the caller is the household owner and the sole member.
 
-```mermaid
-sequenceDiagram
-    participant Ctrl as households.controller.ts
-    participant Svc as households.service.ts
-    participant Cascade as cascade-soft-delete.ts
-    participant DB as Prisma → SQLite
-
-    Ctrl->>Svc: DELETE /households/:householdId
-    Svc->>Svc: verify user is owner
-    Svc->>Svc: verify _count.users === 1
-    Svc->>Cascade: cascadeSoftDeleteHousehold(tx, householdId, now)
-    Note over Cascade: Inside prisma.$transaction
-
-    Cascade->>DB: findMany(store) WHERE householdId, deleted=false
-    DB-->>Cascade: stores[]
-
-    loop for each store
-        Cascade->>Cascade: cascadeSoftDeleteStore(tx, store.id, now)
-        Note over Cascade: Full store cascade (see above)
-    end
-
-    Cascade->>DB: update(household) WHERE id=householdId<br/>SET deleted=true, deletedAt=now
-    DB-->>Cascade: ok
-
-    Cascade-->>Svc: complete
-    Svc->>Svc: sseBroadcast.notifyHouseholdRemoved([userId], householdId)
-    Svc->>Svc: notify.byHousehold(householdId, ['household','store'], 'household-mutation')
-    Svc-->>Ctrl: { success: true }
+```plantuml
+@startuml
+participant \"households.controller.ts\" as Ctrl
+participant \"households.service.ts\" as Svc
+participant \"cascade-soft-delete.ts\" as Cascade
+participant \"Prisma → SQLite\" as DB
+Ctrl->Svc: DELETE /households/:householdId
+Svc->Svc: verify user is owner
+Svc->Svc: verify _count.users === 1
+Svc->Cascade: cascadeSoftDeleteHousehold(tx, householdId, now)
+Note over Cascade: Inside prisma.$transaction
+Cascade->DB: findMany(store) WHERE householdId, deleted=false
+DB-->Cascade: stores[]
+loop for each store
+Cascade->Cascade: cascadeSoftDeleteStore(tx, store.id, now)
+Note over Cascade: Full store cascade (see above)
+end
+Cascade->DB: update(household) WHERE id=householdId\nSET deleted=true, deletedAt=now
+DB-->Cascade: ok
+Cascade-->Svc: complete
+Svc->Svc: sseBroadcast.notifyHouseholdRemoved([userId], householdId)
+Svc->Svc: notify.byHousehold(householdId, ['household','store'], 'household-mutation')
+Svc-->Ctrl: { success: true }
+@enduml
 ```
 
 ### Restore-on-create (REST `addItemToList`)
@@ -173,40 +163,37 @@ When a user adds an item to a list, the service first checks whether the catalog
 or the ListItem was previously soft-deleted. If so, it flips `deleted` back to `false`
 instead of creating a new row.
 
-```mermaid
-sequenceDiagram
-    participant FE as Frontend
-    participant Svc as lists.service.ts
-    participant DB as Prisma → SQLite
-
-    FE->>Svc: POST /lists/items/add { listId, name, sectionId, quantity, unit? }
-    Note over Svc: Inside prisma.$transaction
-
-    Svc->>DB: findFirst(item) WHERE storeId, name, deleted=false
-    alt item not found
-        Svc->>DB: findFirst(item) WHERE storeId, name, deleted=true
-        alt soft-deleted item found
-            Svc->>DB: update(item) SET deleted=false, deletedAt=null, ...
-            Note over Svc: RESTORE: preserves original ID
-        else no soft-deleted item
-            Svc->>DB: create(item)
-        end
-    end
-
-    Svc->>DB: findFirst(listItem) WHERE listId, itemId, deleted=false
-    alt listItem not found
-        Svc->>DB: findFirst(listItem) WHERE listId, itemId, deleted=true
-        alt soft-deleted listItem found
-            Svc->>DB: update(listItem) SET deleted=false, deletedAt=null, ...
-            Note over Svc: RESTORE: preserves original ID
-        else no soft-deleted listItem
-            Svc->>DB: create(listItem)
-        end
-    else existing listItem found
-        Svc-->>FE: 409 Conflict (already in list)
-    end
-
-    Svc-->>FE: 201 { listItem with item }
+```plantuml
+@startuml
+participant \"Frontend\" as FE
+participant \"lists.service.ts\" as Svc
+participant \"Prisma → SQLite\" as DB
+FE->Svc: POST /lists/items/add { listId, name, sectionId, quantity, unit? }
+Note over Svc: Inside prisma.$transaction
+Svc->DB: findFirst(item) WHERE storeId, name, deleted=false
+alt item not found
+Svc->DB: findFirst(item) WHERE storeId, name, deleted=true
+alt soft-deleted item found
+Svc->DB: update(item) SET deleted=false, deletedAt=null, ...
+Note over Svc: RESTORE: preserves original ID
+else no soft-deleted item
+Svc->DB: create(item)
+end
+end
+Svc->DB: findFirst(listItem) WHERE listId, itemId, deleted=false
+alt listItem not found
+Svc->DB: findFirst(listItem) WHERE listId, itemId, deleted=true
+alt soft-deleted listItem found
+Svc->DB: update(listItem) SET deleted=false, deletedAt=null, ...
+Note over Svc: RESTORE: preserves original ID
+else no soft-deleted listItem
+Svc->DB: create(listItem)
+end
+else existing listItem found
+Svc-->FE: 409 Conflict (already in list)
+end
+Svc-->FE: 201 { listItem with item }
+@enduml
 ```
 
 ### Restore-on-create (sync push)
@@ -215,61 +202,57 @@ Both `item-sync.ts:111-118` and `list-item-sync.ts:149-158` follow the same patt
 before creating a new row, they query for a matching soft-deleted row and restore it
 in-place.
 
-```mermaid
-sequenceDiagram
-    participant Client as RxDB Client
-    participant Sync as sync/collections/<br/>item-sync.ts / list-item-sync.ts
-    participant DB as Prisma → SQLite
-
-    Client->>Sync: push batch (create operation)
-    Sync->>DB: findFirst WHERE natural-key, deleted=true
-    alt soft-deleted row found
-        Sync->>DB: update WHERE id=softDeleted.id<br/>SET deleted=false, deletedAt=null, ...
-        Note over Sync: RESTORE: preserves original ID
-    else no soft-deleted row
-        Sync->>DB: create(...)
-    end
-    Sync-->>Client: { ... }
+```plantuml
+@startuml
+participant \"RxDB Client\" as Client
+participant \"sync/collections/\nitem-sync.ts / list-item-sync.ts\" as Sync
+participant \"Prisma → SQLite\" as DB
+Client->Sync: push batch (create operation)
+Sync->DB: findFirst WHERE natural-key, deleted=true
+alt soft-deleted row found
+Sync->DB: update WHERE id=softDeleted.id\nSET deleted=false, deletedAt=null, ...
+Note over Sync: RESTORE: preserves original ID
+else no soft-deleted row
+Sync->DB: create(...)
+end
+Sync-->Client: { ... }
+@enduml
 ```
 
 ## Layer Boundaries
 
-```mermaid
-graph TB
-    subgraph REST["REST Layer"]
-        StoreCtrl["stores.controller.ts<br/>DELETE /stores/:storeId"]
-        HHCtrl["households.controller.ts<br/>DELETE /households/:householdId"]
-        ListCtrl["lists.controller.ts<br/>POST /lists/items/add<br/>DELETE /lists/items/:id"]
-    end
-
-    subgraph Sync["Sync Layer"]
-        ItemSync["sync/collections/item-sync.ts<br/>push: restore soft-deleted Item"]
-        LI_Sync["sync/collections/list-item-sync.ts<br/>push: restore soft-deleted ListItem"]
-        Pull["sync/collections/*-pull.ts<br/>WHERE deleted=false"]
-    end
-
-    subgraph Services["Services"]
-        StoreSvc["stores.service.ts:89-102<br/>calls cascadeSoftDeleteStore"]
-        HHSvc["households.service.ts:108-130<br/>calls cascadeSoftDeleteHousehold"]
-        ListSvc["lists.service.ts:44-444<br/>soft-delete guards + restore-on-create"]
-    end
-
-    subgraph Shared["Shared"]
-        Cascade["shared/cascade-soft-delete.ts<br/>cascadeSoftDeleteStore()<br/>cascadeSoftDeleteHousehold()"]
-        Access["shared/access.service.ts<br/>verifyStoreAccess()"]
-    end
-
-    subgraph DB["Prisma ORM → SQLite"]
-        Schema["schema.prisma<br/>6 domain models with deleted/deletedAt<br/>Invitation: status lifecycle"]
-    end
-
-    REST --> Services
-    Services --> Cascade
-    Services --> Access
-    Sync --> DB
-    Services --> DB
-    Cascade --> DB
-    Access --> DB
+```plantuml
+@startuml
+package "REST Layer" {
+[stores.controller.ts\nDELETE /stores/:storeId] as StoreCtrl
+[households.controller.ts\nDELETE /households/:householdId] as HHCtrl
+[lists.controller.ts\nPOST /lists/items/add\nDELETE /lists/items/:id] as ListCtrl
+}
+package "Sync Layer" {
+[sync/collections/item-sync.ts\npush: restore soft-deleted Item] as ItemSync
+[sync/collections/list-item-sync.ts\npush: restore soft-deleted ListItem] as LI_Sync
+[sync/collections/*-pull.ts\nWHERE deleted=false] as Pull
+}
+package "Services" {
+[stores.service.ts:89-102\ncalls cascadeSoftDeleteStore] as StoreSvc
+[households.service.ts:108-130\ncalls cascadeSoftDeleteHousehold] as HHSvc
+[lists.service.ts:44-444\nsoft-delete guards + restore-on-create] as ListSvc
+}
+package "Shared" {
+[shared/cascade-soft-delete.ts\ncascadeSoftDeleteStore()\ncascadeSoftDeleteHousehold()] as Cascade
+[shared/access.service.ts\nverifyStoreAccess()] as Access
+}
+package "Prisma ORM → SQLite" {
+[schema.prisma\n6 domain models with deleted/deletedAt\nInvitation: status lifecycle] as Schema
+}
+REST --> Services
+Services --> Cascade
+Services --> Access
+Sync --> DB
+Services --> DB
+Cascade --> DB
+Access --> DB
+@enduml
 ```
 
 ### Boundary rules
@@ -406,7 +389,7 @@ Two models use composite unique keys that include the `deleted` column:
 | Transaction fails mid-cascade | Prisma rolls back all `updateMany` calls | All or nothing — no partial cascade | `$transaction` atomicity |
 | Restore-on-create: two concurrent adds | Unique constraint on natural key | Second insert fails with Prisma `P2002` — caller returns 409 Conflict | Prisma unique constraint |
 | Restore-on-create: soft-deleted row not found | `findFirst` returns null | Normal creation path — no issue | All restore handlers |
-| Query missing `deleted: false` | Review convention, not enforced at type level | Soft-deleted rows leak into API responses | Coding standard (`wiki/rules/coding-standards.md:155-169`) |
+| Query missing `deleted: false` | Review convention, not enforced at type level | Soft-deleted rows leak into API responses | Coding standard ([`data-persistence.md`](../../.opencode/skills/coding-standards/data-persistence.md) `DATA-01`) |
 | SSE broadcast after cascade fails | Fire-and-forget | Deleting client misses SSE event; client catches up on reconnect via RxDB replication | `stores.service.ts:99` |
 
 ## Tests and Verification Hooks
@@ -459,8 +442,7 @@ domain data, and only in test setup — never in production code.
 
 ## Related Docs
 
-- [Coding Standard: Soft-Delete Rule](../rules/coding-standards.md#soft-delete) —
-  Mandatory `deleted: false` filter on all Prisma queries (lines 155–169).
+- [Coding Standard: Soft-Delete Rule (`DATA-01`)](../../.opencode/skills/coding-standards/data-persistence.md) — Mandatory `deleted: false` filter on all Prisma domain queries.
 - `apps/server/src/shared/cascade-soft-delete.ts` — The two cascade functions (83 lines).
 - `apps/server/src/stores/stores.service.ts` — `deleteStore` call site (line 95).
 - `apps/server/src/households/households.service.ts` — `deleteHousehold` call site
@@ -478,8 +460,8 @@ domain data, and only in test setup — never in production code.
   behaviour.
 - `apps/server/test/helpers.ts` — `clearDomainData()` hard-delete helper for test
   isolation (line 140).
-- [`wiki/technical-design/shopping-list-state-machine.md`](./shopping-list-state-machine.md) —
+- [`docs/technical-design/shopping-list-state-machine.md`](./shopping-list-state-machine.md) —
   List lifecycle; soft-deleted lists with status `COMPLETED` are also filtered from
   queries by `status: { not: 'COMPLETED' }`.
-- [`wiki/architecture/data-sync-and-concurrency.md`](../architecture/data-sync-and-concurrency.md) —
+- [`docs/constraints/local-first-and-sync.md`](../constraints/local-first-and-sync.md) —
   RxDB replication and pull/push mechanics that consume the soft-delete filtered data.

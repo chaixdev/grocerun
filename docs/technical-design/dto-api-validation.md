@@ -36,20 +36,29 @@ This design ensures that:
 
 A DTO is valid when its runtime value conforms to its Zod schema. The validation pipeline is a two-stage process:
 
-```mermaid
-flowchart LR
-    subgraph Client [Client / Web App]
-        A[TypeScript type<br/>from z.infer] -->|compile-time check| B[JSON payload]
-    end
-
-    subgraph Server [NestJS Server]
-        B -->|POST / PATCH / GET?query| C[ZodValidationPipe]
-        C --> D{Schema matches?}
-        D -->|Yes| E[Typed DTO<br/>in controller]
-        D -->|No| F[ZodError]
-        F --> G[400 Bad Request<br/>+ error details]
-        E --> H[Service layer]
-    end
+```plantuml
+@startuml
+left to right direction
+package "Client (Web App)" {
+  [TypeScript type\nfrom z.infer] as A
+  [JSON payload] as B
+  A --> B : compile-time check
+}
+package "Server (NestJS Server)" {
+  [ZodValidationPipe] as C
+  rectangle "Schema matches?" as D
+  [Typed DTO\nin controller] as E
+  [ZodError] as F
+  [400 Bad Request\n+ error details] as G
+  [Service layer] as H
+  B --> C : POST / PATCH / GET?query
+  C --> D
+  D --> E : Yes
+  D --> F : No
+  F --> G
+  E --> H
+}
+@enduml
 ```
 
 ### Schema Categories
@@ -102,25 +111,25 @@ The same pattern is used for:
 
 The following sequence shows a complete request from HTTP arrival to service invocation:
 
-```mermaid
-sequenceDiagram
-    participant C as Client
-    participant N as NestJS HTTP Server
-    participant P as ZodValidationPipe
-    participant Ctrl as Controller
-    participant S as Service
-
-    C->>N: POST /lists<br/>Content-Type: application/json<br/>{"storeId": "s1", "name": "Weekly"}
-    N->>P: Route matched, body extracted
-    P->>P: ZodValidationPipe.parse(body)<br/>CreateListSchema.parse(body)
-    alt Valid payload
-        P->>Ctrl: Typed CreateListDto instance
-        Ctrl->>S: listsService.createList(dto, userId)
-        S-->>Ctrl: List entity
-        Ctrl-->>C: 201 Created
-    else Schema violation
-        P-->>C: 400 Bad Request<br/>{ "message": [...], "error": "Bad Request" }
-    end
+```plantuml
+@startuml
+participant \"Client\" as C
+participant \"NestJS HTTP Server\" as N
+participant \"ZodValidationPipe\" as P
+participant \"Controller\" as Ctrl
+participant \"Service\" as S
+C->N: POST /lists\nContent-Type: application/json\n{"storeId": "s1", "name": "Weekly"}
+N->P: Route matched, body extracted
+P->P: ZodValidationPipe.parse(body)\nCreateListSchema.parse(body)
+alt Valid payload
+P->Ctrl: Typed CreateListDto instance
+Ctrl->S: listsService.createList(dto, userId)
+S-->Ctrl: List entity
+Ctrl-->C: 201 Created
+else Schema violation
+P-->C: 400 Bad Request\n{ "message": [...], "error": "Bad Request" }
+end
+@enduml
 ```
 
 For query-parameter validation, the flow is identical except the pipe reads from `@Query()`:
@@ -135,34 +144,32 @@ async searchItems(
 
 ## Layer Boundaries
 
-```mermaid
-flowchart TD
-    subgraph Shared [@grocerun/dto]
-        A[Zod schemas<br/>apps/_shared/dtos/src/index.ts]
-        B[Inferred types<br/>z.infer<typeof Schema>]
-    end
-
-    subgraph Server [NestJS Server]
-        C[Server DTO classes<br/>createZodDto(Schema.omit?)]
-        D[Global ZodValidationPipe<br/>apps/server/src/main.ts:40]
-        E[Controllers<br/>@Body() / @Query() with DTO type]
-        F[Services<br/>Trust DTOs are valid]
-    end
-
-    subgraph Web [Web App]
-        G[Import types from @grocerun/dto]
-        H[API client uses types for request bodies]
-        I[RxDB document shapes reference types]
-    end
-
-    A -->|z.infer| B
-    A -->|import| C
-    C -->|decorated on| E
-    D -->|validates| E
-    E -->|receives typed DTO| F
-    B -->|npm package| G
-    G --> H
-    G --> I
+```plantuml
+@startuml
+package "Shared (@grocerun/dto)" {
+  [Zod schemas\napps/_shared/dtos/src/index.ts] as A
+  [Inferred types\nz.infer<typeof Schema>] as B
+}
+package "Server (NestJS Server)" {
+  [Server DTO classes\ncreateZodDto(Schema.omit?)] as C
+  [Global ZodValidationPipe\napps/server/src/main.ts:35] as D
+  [Controllers\n@Body() / @Query() with DTO type] as E
+  [Services\nTrust DTOs are valid] as F
+}
+package "Web (Web App)" {
+  [Import types from @grocerun/dto] as G
+  [API client uses types for request bodies] as H
+  [RxDB document shapes reference types] as I
+}
+A --> B : z.infer
+A --> C : import
+C --> E : decorated on
+D --> E : validates
+E --> F : receives typed DTO
+B --> G : npm package
+G --> H
+G --> I
+@enduml
 ```
 
 ### Direction of Dependencies
@@ -347,10 +354,10 @@ curl -X POST http://localhost:3001/stores \
 
 ### Automated Test Hooks
 
-- **Unit tests** for shared schemas: Each Zod schema can be tested with valid and invalid fixtures in `apps/_shared/dtos/src/__tests__/`.
+- **Unit tests** for shared schemas: Each Zod schema can be tested with valid and invalid fixtures in `apps/_shared/dtos/src/index.test.ts`.
 - **E2E tests** (`apps/e2e/`): Playwright journeys exercise the full request/response cycle and verify 400 responses for invalid payloads.
 - **TypeScript compilation**: The inferred types (`z.infer`) are checked at compile time. A schema change that breaks a consumer (server or web) is caught by `tsc`.
-- **Lint rule** (`wiki/rules/coding-standards.md:109-110`): "All API boundaries must have Zod validation."
+- **Validation rule** ([`rest-api-dtos.md`](../../.opencode/skills/coding-standards/rest-api-dtos.md) `API-01`/`API-03`): All API boundaries validate via shared Zod DTOs.
 
 ### Verification Hook Checklist
 
@@ -368,14 +375,13 @@ When adding a new endpoint:
 | Document | Location | Relevance |
 |----------|----------|-----------|
 | Shared DTO schemas | `apps/_shared/dtos/src/index.ts` | All 20 Zod schemas and inferred types |
-| Coding standards (validation section) | `wiki/rules/coding-standards.md:107-111` | "All API boundaries must have Zod validation" |
-| Validation test matrix | `apps/server/VALIDATION-TEST.md` | Per-endpoint validation coverage and manual test cases |
-| NestJS `main.ts` global pipe | `apps/server/src/main.ts:40` | `app.useGlobalPipes(new ZodValidationPipe())` |
-| Lists controller (usage example) | `apps/server/src/lists/lists.controller.ts:15-19` | `@Body() dto: CreateListDto` pattern |
-| Sections DTO (omit example) | `apps/server/src/sections/dto/section.dto.ts:5` | `UpdateSectionSchema.omit({ id: true })` |
-| Items DTO (omit example) | `apps/server/src/items/dto/update-item.dto.ts:4-6` | `UpdateItemSchema.omit({ itemId: true })` |
-| Sections controller (omit usage) | `apps/server/src/sections/sections.controller.ts:28-35` | `@Param('id')` + `@Body() dto: UpdateSectionDto` |
-| Items controller (query usage) | `apps/server/src/items/items.controller.ts:22-28` | `@Query() dto: SearchItemsDto` |
-| Architecture overview | `wiki/architecture/README.md` | System-wide component view |
+| Coding standards (`API-01`–`API-03`) | [`rest-api-dtos.md`](../../.opencode/skills/coding-standards/rest-api-dtos.md) | All API boundaries have Zod validation |
+| NestJS `main.ts` global pipe | `apps/server/src/main.ts:35` | `app.useGlobalPipes(new ZodValidationPipe())` |
+| Lists controller (usage example) | `apps/server/src/lists/lists.controller.ts` | `@Body() dto: CreateListDto` pattern |
+| Sections DTO (omit example) | `apps/server/src/sections/dto/section.dto.ts` | `UpdateSectionSchema.omit({ id: true })` |
+| Items DTO (omit example) | `apps/server/src/items/dto/update-item.dto.ts` | `UpdateItemSchema.omit({ itemId: true })` |
+| Sections controller (omit usage) | `apps/server/src/sections/sections.controller.ts` | `@Param('id')` + `@Body() dto: UpdateSectionDto` |
+| Items controller (query usage) | `apps/server/src/items/items.controller.ts` | `@Query() dto: SearchItemsDto` |
+| System overview diagram | [`system-overview.puml`](../diagrams/system-overview.puml) | System-wide component view |
 | nestjs-zod documentation | [npm: nestjs-zod](https://www.npmjs.com/package/nestjs-zod) | `createZodDto` and `ZodValidationPipe` reference |
 | Zod documentation | [zod.dev](https://zod.dev) | Schema API reference |

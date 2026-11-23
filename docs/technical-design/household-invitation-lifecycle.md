@@ -29,15 +29,16 @@ This document covers the invitation lifecycle — token generation, status trans
 
 ## State Model
 
-```mermaid
-stateDiagram-v2
-    [*] --> ACTIVE : createInvitation()
-    ACTIVE --> COMPLETED : joinHousehold()
-    ACTIVE --> EXPIRED : expired (7d)
-    ACTIVE --> REVOKED : revokeInvitation()
-    COMPLETED --> [*]
-    EXPIRED --> [*]
-    REVOKED --> [*]
+```plantuml
+@startuml
+[*] --> ACTIVE : createInvitation()
+ACTIVE --> COMPLETED : joinHousehold()
+ACTIVE --> EXPIRED : expired (7d)
+ACTIVE --> REVOKED : revokeInvitation()
+COMPLETED --> [*]
+EXPIRED --> [*]
+REVOKED --> [*]
+@enduml
 ```
 
 | State | Description | Terminal | Transitions to |
@@ -53,143 +54,140 @@ stateDiagram-v2
 
 ### 4.1 Create invitation
 
-```mermaid
-sequenceDiagram
-    participant Client as Web client
-    participant Ctrl as InvitationsController
-    participant Service as InvitationsService
-    participant DB as PostgreSQL
-
-    Client->>Ctrl: POST /invitations { householdId }
-    Ctrl->>Service: createInvitation(userId, householdId)
-    Service->>DB: verify membership
-    DB-->>Service: user (or null)
-    alt user not found
-        Service-->>Ctrl: throw NotFoundException
-        Ctrl-->>Client: 404
-    end
-    Service->>Service: generateToken() — 8 chars
-    Service->>Service: expiresAt = now() + 10080 min
-    Service->>DB: Invitation.create({ token, expiresAt })
-    DB-->>Service: invitation
-    Service-->>Ctrl: { token, expiresAt }
-    Ctrl-->>Client: 200 OK
+```plantuml
+@startuml
+participant \"Web client\" as Client
+participant \"InvitationsController\" as Ctrl
+participant \"InvitationsService\" as Service
+participant \"PostgreSQL\" as DB
+Client->Ctrl: POST /invitations { householdId }
+Ctrl->Service: createInvitation(userId, householdId)
+Service->DB: verify membership
+DB-->Service: user (or null)
+alt user not found
+Service-->Ctrl: throw NotFoundException
+Ctrl-->Client: 404
+end
+Service->Service: generateToken() — 8 chars
+Service->Service: expiresAt = now() + 10080 min
+Service->DB: Invitation.create({ token, expiresAt })
+DB-->Service: invitation
+Service-->Ctrl: { token, expiresAt }
+Ctrl-->Client: 200 OK
+@enduml
 ```
 
 **Implementation**: `apps/server/src/invitations/invitations.service.ts:25-56`
 
 ### 4.2 Preview invitation details
 
-```mermaid
-sequenceDiagram
-    participant Client as Web client
-    participant Ctrl as InvitationsController
-    participant Service as InvitationsService
-    participant DB as PostgreSQL
-
-    Client->>Ctrl: GET /invitations/:token/details
-    Ctrl->>Service: getInvitationDetails(token)
-    Service->>DB: findUnique(token) incl. household + owner + creator
-    DB-->>Service: invitation (or null)
-    alt not found
-        Service-->>Ctrl: 404 NotFoundException
-    end
-    alt status !== ACTIVE
-        Service-->>Ctrl: 400 BadRequestException
-    end
-    alt expired
-        Service->>DB: mark status = EXPIRED
-        Service-->>Ctrl: 400 BadRequestException
-    end
-    Service-->>Ctrl: { householdName, ownerName, creatorName }
-    Ctrl-->>Client: 200 OK
+```plantuml
+@startuml
+participant \"Web client\" as Client
+participant \"InvitationsController\" as Ctrl
+participant \"InvitationsService\" as Service
+participant \"PostgreSQL\" as DB
+Client->Ctrl: GET /invitations/:token/details
+Ctrl->Service: getInvitationDetails(token)
+Service->DB: findUnique(token) incl. household + owner + creator
+DB-->Service: invitation (or null)
+alt not found
+Service-->Ctrl: 404 NotFoundException
+end
+alt status !== ACTIVE
+Service-->Ctrl: 400 BadRequestException
+end
+alt expired
+Service->DB: mark status = EXPIRED
+Service-->Ctrl: 400 BadRequestException
+end
+Service-->Ctrl: { householdName, ownerName, creatorName }
+Ctrl-->Client: 200 OK
+@enduml
 ```
 
 **Implementation**: `apps/server/src/invitations/invitations.service.ts:143-178`
 
 ### 4.3 Join household
 
-```mermaid
-sequenceDiagram
-    participant Client as Web client
-    participant Ctrl as InvitationsController
-    participant Service as InvitationsService
-    participant DB as PostgreSQL
-    participant SSE as SSE broadcast
-
-    Client->>Ctrl: POST /invitations/join { token }
-    Ctrl->>Service: joinHousehold(userId, token)
-    Service->>DB: findUnique(token) incl. household
-    DB-->>Service: invitation (or null)
-    alt not found / not ACTIVE / expired
-        Service-->>Ctrl: 404 or 400
-    end
-    Service->>DB: check membership
-    alt already a member
-        Service-->>Ctrl: 400 "already a member"
-    end
-    critical Transaction
-        Service->>DB: add user to household
-        Service->>DB: mark invitation COMPLETED
-    end
-    Service->>SSE: byHousehold(householdId, ['household'], 'invitation-mutation')
-    Service-->>Ctrl: { householdName }
-    Ctrl-->>Client: 200 OK
+```plantuml
+@startuml
+participant \"Web client\" as Client
+participant \"InvitationsController\" as Ctrl
+participant \"InvitationsService\" as Service
+participant \"PostgreSQL\" as DB
+participant \"SSE broadcast\" as SSE
+Client->Ctrl: POST /invitations/join { token }
+Ctrl->Service: joinHousehold(userId, token)
+Service->DB: findUnique(token) incl. household
+DB-->Service: invitation (or null)
+alt not found / not ACTIVE / expired
+Service-->Ctrl: 404 or 400
+end
+Service->DB: check membership
+alt already a member
+Service-->Ctrl: 400 "already a member"
+end
+critical Transaction
+Service->DB: add user to household
+Service->DB: mark invitation COMPLETED
+end
+Service->SSE: byHousehold(householdId, ['household'], 'invitation-mutation')
+Service-->Ctrl: { householdName }
+Ctrl-->Client: 200 OK
+@enduml
 ```
 
 **Implementation**: `apps/server/src/invitations/invitations.service.ts:58-117`
 
 ### 4.4 Revoke invitation
 
-```mermaid
-sequenceDiagram
-    participant Client as Web client
-    participant Ctrl as InvitationsController
-    participant Service as InvitationsService
-    participant DB as PostgreSQL
-
-    Client->>Ctrl: PATCH /invitations/revoke { invitationId }
-    Ctrl->>Service: revokeInvitation(userId, invitationId)
-    Service->>DB: findUnique(id) incl. household.users
-    DB-->>Service: invitation (or null)
-    alt not found
-        Service-->>Ctrl: 404 NotFoundException
-    end
-    alt user not a member of household
-        Service-->>Ctrl: 403 ForbiddenException
-    end
-    Service->>DB: update status = REVOKED
-    Service-->>Ctrl: { success: true }
-    Ctrl-->>Client: 200 OK
+```plantuml
+@startuml
+participant \"Web client\" as Client
+participant \"InvitationsController\" as Ctrl
+participant \"InvitationsService\" as Service
+participant \"PostgreSQL\" as DB
+Client->Ctrl: PATCH /invitations/revoke { invitationId }
+Ctrl->Service: revokeInvitation(userId, invitationId)
+Service->DB: findUnique(id) incl. household.users
+DB-->Service: invitation (or null)
+alt not found
+Service-->Ctrl: 404 NotFoundException
+end
+alt user not a member of household
+Service-->Ctrl: 403 ForbiddenException
+end
+Service->DB: update status = REVOKED
+Service-->Ctrl: { success: true }
+Ctrl-->Client: 200 OK
+@enduml
 ```
 
 **Implementation**: `apps/server/src/invitations/invitations.service.ts:119-141`
 
 ## Layer Boundaries
 
-```mermaid
-graph TB
-    subgraph Web["Web Client (apps/web/)"]
-        Hooks["useCreateInvitation / useGetInvitationDetails<br/>useJoinHousehold / useLeaveHousehold<br/>useInvitations.ts:64-123"]
-    end
-
-    subgraph Controller["InvitationsController (apps/server/)"]
-        Ctrl["POST /invitations — create<br/>GET /:token/details — preview<br/>POST /invitations/join — join<br/>PATCH /invitations/revoke — revoke<br/>@UseGuards(AuthGuard)"]
-    end
-
-    subgraph Service["InvitationsService (apps/server/)"]
-        Svc["createInvitation() — token gen + create<br/>getInvitationDetails() — lookup + lazy expiry<br/>joinHousehold() — tx join + mark COMPLETED<br/>revokeInvitation() — membership guard + REVOKED"]
-    end
-
-    subgraph Infra["Infrastructure"]
-        DB["PostgreSQL via Prisma"]
-        SSE["SSE Gateway<br/>byHousehold() → notify users"]
-    end
-
-    Web -->|"HTTP + AuthGuard (JWT)"| Controller
-    Controller --> Service
-    Service --> DB
-    Service --> SSE
+```plantuml
+@startuml
+package "Web Client (apps/web/)" {
+[useCreateInvitation / useGetInvitationDetails\nuseJoinHousehold / useLeaveHousehold\nuseInvitations.ts:64-123] as Hooks
+}
+package "InvitationsController (apps/server/)" {
+[POST /invitations — create\nGET /:token/details — preview\nPOST /invitations/join — join\nPATCH /invitations/revoke — revoke\n@UseGuards(AuthGuard)] as Ctrl
+}
+package "InvitationsService (apps/server/)" {
+[createInvitation() — token gen + create\ngetInvitationDetails() — lookup + lazy expiry\njoinHousehold() — tx join + mark COMPLETED\nrevokeInvitation() — membership guard + REVOKED] as Svc
+}
+package "Infrastructure" {
+[PostgreSQL via Prisma] as DB
+[SSE Gateway\nbyHousehold() → notify users] as SSE
+}
+Web --> Controller : HTTP + AuthGuard (JWT)
+Controller --> Service
+Service --> DB
+Service --> SSE
+@enduml
 ```
 
 ### Key rules
@@ -307,7 +305,7 @@ revokeInvitation(userId: string, invitationId: string): Promise<{ success: boole
 
 ### Test file
 
-`apps/server/src/invitations/invitations.service.spec.ts` (not yet present — to be created).
+`apps/server/test/auth/household-access.spec.ts` (not yet present — to be created).
 
 ### Scenario coverage needed
 

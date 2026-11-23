@@ -94,29 +94,25 @@ Writes accumulate in IndexedDB and flush when connectivity returns.
 
 ### Offline write lifecycle
 
-```mermaid
-stateDiagram-v2
-    [*] --> Online : getRxDb() initialised
-
-    Online --> Offline : SSE onerror / fetch failure
-    Online --> Online : normal replication
-
-    Offline --> OfflineBuffering : user toggles item
-    OfflineBuffering --> Offline : write to IndexedDB
-    OfflineBuffering --> Offline : push attempt → fails → RxDB retries
-
-    Offline --> Reconnecting : SSE reconnects (5 s timeout)
-    Reconnecting --> Flushing : connectivity restored
-    Flushing --> Online : push batch accepted
-
-    Offline --> Online : SSE onopen / timer detects connectivity
-
-    state OfflineBuffering {
-        [*] --> PendingWrite : useRxMutation writes to RxDB doc
-        PendingWrite --> QueuedForPush : RxDB replication detects change
-        QueuedForPush --> PendingWrite : push attempt fails (network)
-        QueuedForPush --> PendingWrite : push returns conflicts
-    }
+```plantuml
+@startuml
+[*] --> Online : getRxDb() initialised
+Online --> Offline : SSE onerror / fetch failure
+Online --> Online : normal replication
+Offline --> OfflineBuffering : user toggles item
+OfflineBuffering --> Offline : write to IndexedDB
+OfflineBuffering --> Offline : push attempt → fails → RxDB retries
+Offline --> Reconnecting : SSE reconnects (5 s timeout)
+Reconnecting --> Flushing : connectivity restored
+Flushing --> Online : push batch accepted
+Offline --> Online : SSE onopen / timer detects connectivity
+state OfflineBuffering {
+[*] --> PendingWrite : useRxMutation writes to RxDB doc
+PendingWrite --> QueuedForPush : RxDB replication detects change
+QueuedForPush --> PendingWrite : push attempt fails (network)
+QueuedForPush --> PendingWrite : push returns conflicts
+}
+@enduml
 ```
 
 Key transitions:
@@ -137,40 +133,38 @@ Key transitions:
 
 ### Offline write — optimistic local mutation
 
-```mermaid
-sequenceDiagram
-    participant User as User
-    participant Hook as useRxMutation (useToggleItem)
-    participant RxDB as RxDB (grocerun-{accountKey}-v9)
-    participant Dexie as Dexie / IndexedDB
-    participant Repl as RxDB Replication Plugin
-
-    User->>Hook: toggle item (check/uncheck)
-    Hook->>RxDB: getRxDb()
-    RxDB-->>Hook: db instance
-    Hook->>RxDB: findOne(listItemId).exec()
-    RxDB->>Dexie: read doc by primary key
-    Dexie-->>RxDB: current doc state
-    Hook->>RxDB: doc.incrementalPatch({ isChecked, updatedAt })
-    RxDB->>Dexie: write patched doc (optimistic)
-    Dexie-->>RxDB: write confirmed
-    RxDB-->>Hook: success
-    Hook->>User: UI updates immediately (optimistic)
-
-    Note over Repl: Next replication tick
-    Repl->>RxDB: detect changes via internal change stream
-    Repl->>Dexie: read pending push rows
-    Repl->>Repl: queue push batch (max 50 rows)
-
-    alt connectivity available
-        Repl->>Server: POST /api/v1/sync/listItem/push
-        Server-->>Repl: 200 { conflicts: [...] }
-        Repl->>RxDB: reconcile conflicts locally
-    else no connectivity
-        Repl->>Repl: push fails (network error)
-        Repl->>Repl: schedule retry in 10_000 ms
-        Note over Repl: Writes remain in IndexedDB.<br/>Retried on next tick or after connectivity restore.
-    end
+```plantuml
+@startuml
+participant \"User\" as User
+participant \"useRxMutation (useToggleItem)\" as Hook
+participant \"RxDB (grocerun-{accountKey}-v9)\" as RxDB
+participant \"Dexie / IndexedDB\" as Dexie
+participant \"RxDB Replication Plugin\" as Repl
+User->Hook: toggle item (check/uncheck)
+Hook->RxDB: getRxDb()
+RxDB-->Hook: db instance
+Hook->RxDB: findOne(listItemId).exec()
+RxDB->Dexie: read doc by primary key
+Dexie-->RxDB: current doc state
+Hook->RxDB: doc.incrementalPatch({ isChecked, updatedAt })
+RxDB->Dexie: write patched doc (optimistic)
+Dexie-->RxDB: write confirmed
+RxDB-->Hook: success
+Hook->User: UI updates immediately (optimistic)
+Note over Repl: Next replication tick
+Repl->RxDB: detect changes via internal change stream
+Repl->Dexie: read pending push rows
+Repl->Repl: queue push batch (max 50 rows)
+alt connectivity available
+Repl->Server: POST /api/v1/sync/listItem/push
+Server-->Repl: 200 { conflicts: [...] }
+Repl->RxDB: reconcile conflicts locally
+else no connectivity
+Repl->Repl: push fails (network error)
+Repl->Repl: schedule retry in 10_000 ms
+Note over Repl: Writes remain in IndexedDB.\nRetried on next tick or after connectivity restore.
+end
+@enduml
 ```
 
 **Files**:
@@ -180,43 +174,39 @@ sequenceDiagram
 
 ### Connectivity loss detection and recovery
 
-```mermaid
-sequenceDiagram
-    participant SSE as EventSource (/api/v1/sync/stream)
-    participant RxDB as RxDB Client
-    participant Timer as Periodic Resync (5 s fallback)
-    participant Hooks as React Hooks
-
-    Note over SSE: Normal operation
-    SSE-->>RxDB: onopen → connectivity healthy
-    RxDB->>Timer: stopPeriodicResync()
-
-    Note over SSE: Network failure
-    SSE->>RxDB: onerror fires
-    RxDB->>RxDB: emitDiagnostic({ type: 'sse', state: 'error' })
-    RxDB->>SSE: close()
-    RxDB->>Timer: startPeriodicResync()
-    RxDB->>RxDB: setTimeout(5000) → reconnect
-
-    Note over Hooks: User interactions continue
-    Hooks->>RxDB: useRxMutation writes → IndexedDB
-    RxDB-->>Hooks: optimistic success (no connectivity check)
-
-    Note over Timer: Periodic fallback active
-    Timer->>RxDB: every 5 s → resyncAll()
-    RxDB->>RxDB: emit 'RESYNC' to all 6 pull Subjects
-    RxDB->>RxDB: pull.handler tries fetch → fails (network)
-    RxDB->>RxDB: RxDB retries after retryTime
-
-    Note over RxDB: 5 s reconnect timer fires
-    RxDB->>SSE: new EventSource(url)
-    SSE-->>RxDB: onopen fires
-    RxDB->>Timer: stopPeriodicResync()
-    RxDB->>RxDB: emitDiagnostic({ type: 'sse', state: 'open' })
-    Note over SSE: SSE sends initial RESYNC event
-    SSE->>RxDB: event: RESYNC
-    RxDB->>RxDB: emit 'RESYNC' to all pull Subjects → full re-pull
-    RxDB->>RxDB: push handler sends queued batch
+```plantuml
+@startuml
+participant \"EventSource (/api/v1/sync/stream)\" as SSE
+participant \"RxDB Client\" as RxDB
+participant \"Periodic Resync (5 s fallback)\" as Timer
+participant \"React Hooks\" as Hooks
+Note over SSE: Normal operation
+SSE-->RxDB: onopen → connectivity healthy
+RxDB->Timer: stopPeriodicResync()
+Note over SSE: Network failure
+SSE->RxDB: onerror fires
+RxDB->RxDB: emitDiagnostic({ type: 'sse', state: 'error' })
+RxDB->SSE: close()
+RxDB->Timer: startPeriodicResync()
+RxDB->RxDB: setTimeout(5000) → reconnect
+Note over Hooks: User interactions continue
+Hooks->RxDB: useRxMutation writes → IndexedDB
+RxDB-->Hooks: optimistic success (no connectivity check)
+Note over Timer: Periodic fallback active
+Timer->RxDB: every 5 s → resyncAll()
+RxDB->RxDB: emit 'RESYNC' to all 6 pull Subjects
+RxDB->RxDB: pull.handler tries fetch → fails (network)
+RxDB->RxDB: RxDB retries after retryTime
+Note over RxDB: 5 s reconnect timer fires
+RxDB->SSE: new EventSource(url)
+SSE-->RxDB: onopen fires
+RxDB->Timer: stopPeriodicResync()
+RxDB->RxDB: emitDiagnostic({ type: 'sse', state: 'open' })
+Note over SSE: SSE sends initial RESYNC event
+SSE->RxDB: event: RESYNC
+RxDB->RxDB: emit 'RESYNC' to all pull Subjects → full re-pull
+RxDB->RxDB: push handler sends queued batch
+@enduml
 ```
 
 **Files**:
@@ -226,48 +216,46 @@ sequenceDiagram
 
 ### Visibility-change resync
 
-```mermaid
-sequenceDiagram
-    participant Browser as Browser Tab
-    participant RxDB as RxDB Client
-
-    Browser->>Browser: visibilitychange → 'hidden'
-    Note over RxDB: SSE may be throttled while hidden
-
-    Browser->>Browser: visibilitychange → 'visible'
-    Browser->>RxDB: document.addEventListener('visibilitychange')
-    RxDB->>RxDB: emitDiagnostic({ type: 'resync', source: 'visibility' })
-    loop for each registered pull stream
-        RxDB->>RxDB: stream.next('RESYNC')
-    end
-    Note over RxDB: Pull handlers fetch latest data from server.<br/>Compensates for missed SSE events while hidden.
+```plantuml
+@startuml
+participant \"Browser Tab\" as Browser
+participant \"RxDB Client\" as RxDB
+Browser->Browser: visibilitychange → 'hidden'
+Note over RxDB: SSE may be throttled while hidden
+Browser->Browser: visibilitychange → 'visible'
+Browser->RxDB: document.addEventListener('visibilitychange')
+RxDB->RxDB: emitDiagnostic({ type: 'resync', source: 'visibility' })
+loop for each registered pull stream
+RxDB->RxDB: stream.next('RESYNC')
+end
+Note over RxDB: Pull handlers fetch latest data from server.\nCompensates for missed SSE events while hidden.
+@enduml
 ```
 
 **File**: `apps/web/src/core/rxdb/database.ts:487-497`
 
 ### Aggressive token refresh on 401
 
-```mermaid
-sequenceDiagram
-    participant RxDB as RxDB Client
-    participant Auth as Auth (oidc-spa / session)
-    participant Server as NestJS Server
-
-    RxDB->>Server: GET /sync/:collection/pull (Bearer token)
-    Server-->>RxDB: 401 Unauthorized
-
-    RxDB->>RxDB: emitDiagnostic({ type: 'auth', hasToken, ... })
-    RxDB->>Auth: refreshAndGetToken()
-    alt refresh succeeds
-        Auth-->>RxDB: fresh token
-        RxDB->>Server: retry with fresh token
-        Server-->>RxDB: 200 OK
-    else refresh fails
-        Auth-->>RxDB: null
-        RxDB->>Auth: invalidateSession()
-        RxDB->>RxDB: throw → RxDB retries later
-        Note over RxDB: Token cleared from memory.<br/>User must re-authenticate.
-    end
+```plantuml
+@startuml
+participant \"RxDB Client\" as RxDB
+participant \"Auth (oidc-spa / session)\" as Auth
+participant \"NestJS Server\" as Server
+RxDB->Server: GET /sync/:collection/pull (Bearer token)
+Server-->RxDB: 401 Unauthorized
+RxDB->RxDB: emitDiagnostic({ type: 'auth', hasToken, ... })
+RxDB->Auth: refreshAndGetToken()
+alt refresh succeeds
+Auth-->RxDB: fresh token
+RxDB->Server: retry with fresh token
+Server-->RxDB: 200 OK
+else refresh fails
+Auth-->RxDB: null
+RxDB->Auth: invalidateSession()
+RxDB->RxDB: throw → RxDB retries later
+Note over RxDB: Token cleared from memory.\nUser must re-authenticate.
+end
+@enduml
 ```
 
 **Files**:
@@ -276,136 +264,124 @@ sequenceDiagram
 
 ### RxDB reset (full local clear)
 
-```mermaid
-sequenceDiagram
-    participant Trigger as resetRxDb() call
-    participant RxDB as RxDB Client
-    participant SSE as EventSource
-    participant Timer as Periodic Resync
-    participant Dexie as Dexie / IndexedDB
-
-    Trigger->>SSE: close()
-    Trigger->>Timer: stopPeriodicResync()
-    Trigger->>RxDB: clear sharedPullStreams Set
-    Trigger->>RxDB: await db.close()
-    Trigger->>Dexie: removeRxDatabase(name, storage) // grocerun-{accountKey}-v9
-    Dexie-->>Trigger: IndexedDB deleted
-    Trigger->>RxDB: dbPromise = null
-    Note over RxDB: Next getRxDb() call re-initialises from scratch
+```plantuml
+@startuml
+participant \"resetRxDb() call\" as Trigger
+participant \"RxDB Client\" as RxDB
+participant \"EventSource\" as SSE
+participant \"Periodic Resync\" as Timer
+participant \"Dexie / IndexedDB\" as Dexie
+Trigger->SSE: close()
+Trigger->Timer: stopPeriodicResync()
+Trigger->RxDB: clear sharedPullStreams Set
+Trigger->RxDB: await db.close()
+Trigger->Dexie: removeRxDatabase(name, storage) // grocerun-{accountKey}-v9
+Dexie-->Trigger: IndexedDB deleted
+Trigger->RxDB: dbPromise = null
+Note over RxDB: Next getRxDb() call re-initialises from scratch
+@enduml
 ```
 
 **File**: `apps/web/src/core/rxdb/database.ts:148-166`
 
 ### Household subtree removal (local cascade)
 
-```mermaid
-sequenceDiagram
-    participant SSE as EventSource
-    participant RxDB as RxDB Client
-    participant Dexie as Dexie / IndexedDB
-
-    SSE->>RxDB: event: HOUSEHOLD_REMOVED\n{ householdId }
-    RxDB->>RxDB: removeHouseholdSubtreeFromLocalDb(householdId)
-
-    RxDB->>Dexie: find stores WHERE householdId = $id
-    Dexie-->>RxDB: storeIds[]
-
-    alt storeIds not empty
-        RxDB->>Dexie: find sections, items, lists for each storeId
-        Dexie-->>RxDB: sections[], items[], lists[]
-        RxDB->>Dexie: find listItems for each listId
-        Dexie-->>RxDB: listItems[]
-
-        Note over RxDB: Cascade delete via Promise.allSettled
-        par listItems
-            RxDB->>Dexie: remove() each non-deleted listItem
-        and lists
-            RxDB->>Dexie: remove() each non-deleted list
-        and items
-            RxDB->>Dexie: remove() each non-deleted item
-        and sections
-            RxDB->>Dexie: remove() each non-deleted section
-        and stores
-            RxDB->>Dexie: remove() each non-deleted store
-        end
-    end
-
-    RxDB->>Dexie: remove() the household document
-    Note over RxDB: Idempotent — re-running clears any leftovers<br/>from partial failures.
+```plantuml
+@startuml
+participant \"EventSource\" as SSE
+participant \"RxDB Client\" as RxDB
+participant \"Dexie / IndexedDB\" as Dexie
+SSE->RxDB: event: HOUSEHOLD_REMOVED\n{ householdId }
+RxDB->RxDB: removeHouseholdSubtreeFromLocalDb(householdId)
+RxDB->Dexie: find stores WHERE householdId = $id
+Dexie-->RxDB: storeIds[]
+alt storeIds not empty
+RxDB->Dexie: find sections, items, lists for each storeId
+Dexie-->RxDB: sections[], items[], lists[]
+RxDB->Dexie: find listItems for each listId
+Dexie-->RxDB: listItems[]
+Note over RxDB: Cascade delete via Promise.allSettled
+par listItems
+RxDB->Dexie: remove() each non-deleted listItem
+and lists
+RxDB->Dexie: remove() each non-deleted list
+and items
+RxDB->Dexie: remove() each non-deleted item
+and sections
+RxDB->Dexie: remove() each non-deleted section
+and stores
+RxDB->Dexie: remove() each non-deleted store
+end
+end
+RxDB->Dexie: remove() the household document
+Note over RxDB: Idempotent — re-running clears any leftovers\nfrom partial failures.
+@enduml
 ```
 
 **File**: `apps/web/src/core/rxdb/database.ts:583-629`
 
 ## Layer Boundaries
 
-```mermaid
-graph TB
-    subgraph UI["UI Layer (React)"]
-        Hooks["useRxMutation<br/>useToggleItem, useUpdateItemQuantity<br/>useRemoveItem"]
-        DiagnosticOverlay["Sync Diagnostics Overlay<br/>(Settings → dev tool)"]
-    end
-
-    subgraph RxDB["RxDB / Sync Layer (database.ts)"]
-        Singleton["getRxDb() → singleton<br/>grocerun-{accountKey}-v9"]
-        PullSubjects["6 per-collection pull Subjects<br/>(resync triggers)"]
-        PullHandlers["pull.handler × 6<br/>batchSize: 50, retryTime: 10_000"]
-        PushHandlers["push.handler × 2<br/>(item, listItem)"]
-        SSE["EventSource<br/>openSharedSyncStream()"]
-        Timer["startPeriodicResync()<br/>setInterval(resyncAll, 5000)"]
-        Visibility["visibilitychange listener<br/>document.addEventListener"]
-        Resync["resyncAll()<br/>emit 'RESYNC' to all Subjects"]
-        Reset["resetRxDb()<br/>close + removeRxDatabase"]
-        Cascade["removeHouseholdSubtreeFromLocalDb()<br/>Promise.allSettled cascade"]
-    end
-
-    subgraph Storage["Storage"]
-        Dexie["Dexie / IndexedDB<br/>grocerun-{accountKey}-v9"]
-    end
-
-    subgraph Auth["Auth"]
-        Tokens["core/auth/session.ts<br/>getAccessToken()<br/>refreshAccessToken()"]
-    end
-
-    subgraph Diagnostics["Diagnostics"]
-        EventBus["core/diagnostics/event-bus.ts<br/>emitDiagnostic()<br/>onDiagnostic()"]
-    end
-
-    subgraph Server["NestJS Server"]
-        SyncEP["/api/v1/sync/:collection/pull<br/>/api/v1/sync/:collection/push"]
-        SSEStream["/api/v1/sync/stream<br/>(SSE endpoint)"]
-    end
-
-    Hooks --> Singleton
-    Hooks --> PullHandlers
-    Hooks --> PushHandlers
-    DiagnosticOverlay --> EventBus
-
-    Singleton --> PullHandlers
-    Singleton --> PushHandlers
-    Singleton --> SSE
-    Singleton --> PullSubjects
-    PullHandlers --> Dexie
-    PushHandlers --> Dexie
-    SSE --> Timer
-    SSE --> Visibility
-    PullSubjects --> PullHandlers
-    Resync --> PullSubjects
-    Timer --> Resync
-    Visibility --> Resync
-    Reset --> Dexie
-    Cascade --> Dexie
-
-    PullHandlers --> Auth
-    PushHandlers --> Auth
-    SSE --> Auth
-    PullHandlers --> EventBus
-    PushHandlers --> EventBus
-    SSE --> EventBus
-    Resync --> EventBus
-
-    PullHandlers -- HTTPS --> SyncEP
-    PushHandlers -- HTTPS --> SyncEP
-    SSE -- text/event-stream --> SSEStream
+```plantuml
+@startuml
+package "UI Layer (React)" {
+[useRxMutation\nuseToggleItem, useUpdateItemQuantity\nuseRemoveItem] as Hooks
+[Sync Diagnostics Overlay\n(Settings → dev tool)] as DiagnosticOverlay
+}
+package "RxDB / Sync Layer (database.ts)" {
+[getRxDb() → singleton\ngrocerun-{accountKey}-v9] as Singleton
+[6 per-collection pull Subjects\n(resync triggers)] as PullSubjects
+[pull.handler × 6\nbatchSize: 50, retryTime: 10_000] as PullHandlers
+[push.handler × 2\n(item, listItem)] as PushHandlers
+[EventSource\nopenSharedSyncStream()] as SSE
+[startPeriodicResync()\nsetInterval(resyncAll, 5000)] as Timer
+[visibilitychange listener\ndocument.addEventListener] as Visibility
+[resyncAll()\nemit 'RESYNC' to all Subjects] as Resync
+[resetRxDb()\nclose + removeRxDatabase] as Reset
+[removeHouseholdSubtreeFromLocalDb()\nPromise.allSettled cascade] as Cascade
+}
+package "Storage" {
+[Dexie / IndexedDB\ngrocerun-{accountKey}-v9] as Dexie
+}
+package "Auth" {
+[core/auth/session.ts\ngetAccessToken()\nrefreshAccessToken()] as Tokens
+}
+package "Diagnostics" {
+[core/diagnostics/event-bus.ts\nemitDiagnostic()\nonDiagnostic()] as EventBus
+}
+package "NestJS Server" {
+[/api/v1/sync/:collection/pull\n/api/v1/sync/:collection/push] as SyncEP
+[/api/v1/sync/stream\n(SSE endpoint)] as SSEStream
+}
+Hooks --> Singleton
+Hooks --> PullHandlers
+Hooks --> PushHandlers
+DiagnosticOverlay --> EventBus
+Singleton --> PullHandlers
+Singleton --> PushHandlers
+Singleton --> SSE
+Singleton --> PullSubjects
+PullHandlers --> Dexie
+PushHandlers --> Dexie
+SSE --> Timer
+SSE --> Visibility
+PullSubjects --> PullHandlers
+Resync --> PullSubjects
+Timer --> Resync
+Visibility --> Resync
+Reset --> Dexie
+Cascade --> Dexie
+PullHandlers --> Auth
+PushHandlers --> Auth
+SSE --> Auth
+PullHandlers --> EventBus
+PushHandlers --> EventBus
+SSE --> EventBus
+Resync --> EventBus
+PullHandlers -- HTTPS --> SyncEP
+PushHandlers -- HTTPS --> SyncEP
+SSE -- text/event-stream --> SSEStream
+@enduml
 ```
 
 ### Boundary rules
@@ -504,26 +480,23 @@ type RxMutationReturn<TPatch> = {
 
 ### EventSource lifecycle state machine
 
-```mermaid
-stateDiagram-v2
-    [*] --> Connecting : openSharedSyncStream()
-    Connecting --> Open : onopen fires
-
-    Open --> Connected : initial RESYNC event received
-    Connected --> Streaming : normal SSE communication
-    Streaming --> Error : onerror fires
-
-    Error --> Connecting : setTimeout(5000) → reconnect
-    Error --> Fallback : startPeriodicResync() activated
-
-    Fallback --> Connecting : reconnect succeeds
-    Fallback --> Fallback : resyncAll() every 5 s
-
-    Open --> Closed : resetRxDb() / close()
-    Connecting --> Closed : resetRxDb() / close()
-    Error --> Closed : resetRxDb() / close()
-    Fallback --> Closed : resetRxDb() / stopPeriodicResync()
-    Closed --> [*]
+```plantuml
+@startuml
+[*] --> Connecting : openSharedSyncStream()
+Connecting --> Open : onopen fires
+Open --> Connected : initial RESYNC event received
+Connected --> Streaming : normal SSE communication
+Streaming --> Error : onerror fires
+Error --> Connecting : setTimeout(5000) → reconnect
+Error --> Fallback : startPeriodicResync() activated
+Fallback --> Connecting : reconnect succeeds
+Fallback --> Fallback : resyncAll() every 5 s
+Open --> Closed : resetRxDb() / close()
+Connecting --> Closed : resetRxDb() / close()
+Error --> Closed : resetRxDb() / close()
+Fallback --> Closed : resetRxDb() / stopPeriodicResync()
+Closed --> [*]
+@enduml
 ```
 
 ## Failure Modes
@@ -581,10 +554,9 @@ stateDiagram-v2
 
 | File | What it covers | Status |
 |------|---------------|--------|
-| `apps/web/test/core/rxdb/replication.spec.ts` | Pull handler construction, push handler construction, token refresh on 401, SSE event routing, periodic resync lifecycle | To be written |
-| `apps/web/test/core/rxdb/removeHousehold.spec.ts` | `removeHouseholdSubtreeFromLocalDb` cascade order and idempotent retry | To be written |
-| `apps/web/test/core/rxdb/useRxMutation.spec.ts` | Offline write — optimistic local update, error when doc not found, patch derivation | To be written |
-| `apps/web/test/core/rxdb/connectivity.spec.ts` | SSE onopen/onerror → periodic resync start/stop, visibilitychange → resyncAll | To be written |
+| `apps/web/src/core/rxdb/__tests__/account-scoping.test.ts` | Account-scoped DB naming (`grocerun-{accountKey}-v9`) and isolation across account switches | Written |
+| `apps/web/src/core/rxdb/__tests__/sync-stream.test.ts` | SSE stream parsing, scoped `SYNC_CHANGED` resync routing, and `HOUSEHOLD_REMOVED` cleanup | Written |
+| *(planned)* `replication` / `removeHousehold` / `useRxMutation` unit suites | Pull/push handler edge cases, subtree cascade retry, optimistic mutation error callbacks | Planned (`apps/web/src/core/rxdb/__tests__/`) |
 
 ### Server-side tests (relevant to offline)
 
@@ -598,16 +570,16 @@ stateDiagram-v2
 
 | File | What it covers | Status |
 |------|---------------|--------|
-| `apps/e2e/tests/sync-offline.spec.ts` | Offline writes queued locally, pushed on reconnect, conflicts resolved | Written |
-| `apps/e2e/tests/sync-push-pull.spec.ts` | Full round-trip: write locally → push → pull → verify server state | Written |
-| `apps/e2e/tests/sync-sse.spec.ts` | SSE connection, mutation triggers SYNC_CHANGED, client re-pulls | Written |
-| `apps/e2e/tests/sync-household-removal.spec.ts` | Household deletion cascades via SSE → client removes subtree | Written |
+| `apps/e2e/tests/shopping-journey.spec.ts` | Offline writes queued locally, pushed on reconnect, conflicts resolved | Written |
+| `apps/e2e/tests/list-journey.spec.ts` | Full round-trip: write locally → push → pull → verify server state | Written |
+| `apps/e2e/tests/shopping-journey.spec.ts` | SSE connection, mutation triggers SYNC_CHANGED, client re-pulls | Written |
+| `apps/e2e/tests/account-switch.spec.ts` | Household deletion cascades via SSE → client removes subtree | Written |
 
 ### Running the tests
 
 ```bash
 # Web RxDB tests
-npx vitest run apps/web/test/core/rxdb/
+npx vitest run apps/web/src/core/rxdb/__tests__/
 
 # Server sync tests
 npx vitest run apps/server/test/sync/
@@ -659,11 +631,11 @@ Key debug and observability points:
   (142 lines).
 - `apps/server/src/sync/sse-broadcast.service.ts` — In-memory SSE fan-out service
   (61 lines).
-- [`wiki/technical-design/rxdb-sync-protocol.md`](./rxdb-sync-protocol.md) — Replication
+- [`docs/technical-design/rxdb-sync-protocol.md`](./rxdb-sync-protocol.md) — Replication
   protocol, checkpoint pagination, push conflict detection, SSE + polling fallback.
-- [`wiki/technical-design/soft-delete-cascade.md`](./soft-delete-cascade.md) — Soft-delete
+- [`docs/technical-design/soft-delete-cascade.md`](./soft-delete-cascade.md) — Soft-delete
   lifecycle, cascade order, restore-on-create pattern, and tombstone window rationale.
-- [`wiki/architecture/data-sync-and-concurrency.md`](../architecture/data-sync-and-concurrency.md) —
+- [`docs/constraints/local-first-and-sync.md`](../constraints/local-first-and-sync.md) —
   High-level sync architecture and concurrency model.
 - [RxDB Replication](https://rxdb.info/replication.html) — Official RxDB replication
   protocol documentation.
