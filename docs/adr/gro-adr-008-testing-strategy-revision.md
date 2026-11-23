@@ -1,9 +1,9 @@
-# ADR 008: Testing Strategy Revision — Vitest Pyramid with Critical Playwright Journeys
+# GRO-ADR-008: Testing Strategy Revision — Vitest Pyramid with Critical Playwright Journeys
 
 **Status:** Accepted  
 **Date:** 2026-06-10  
 **Updated:** 2026-06-13 — Amended Playwright scope from a fixed 3-smoke ceiling to a small critical journey suite.
-**Supersedes:** [ADR 005](./005-e2e-testing.md)  
+**Supersedes:** [ADR 005](./gro-adr-005-e2e-testing.md)  
 **Deciders:** Development Team  
 **Context:** Phase 4/5 — RxDB local-first shopping, Next.js purge imminent
 
@@ -149,8 +149,8 @@ Reality doesn't match ADR 005. The current suite is dead. Keeping the ADR unchan
 
 ## References
 
-- [ADR 005](./005-e2e-testing.md) — superseded original testing strategy
+- [ADR 005](./gro-adr-005-e2e-testing.md) — superseded original testing strategy
 - `2026-06-10_testing-approach-audit.md` (retired to git history) — detailed findings
 - `2026-06-10_domain-model-audit-fixes.md` (retired to git history) — related data integrity findings
-- [Testing Standards](../rules/testing-standards.md) — concrete rules for writing tests
+- [Testing Standards](../../.opencode/skills/test-design/SKILL.md) — concrete rules for writing tests
 - `PHASE-5-SIMPLIFICATION.md` (retired to git history)

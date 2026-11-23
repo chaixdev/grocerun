@@ -1,0 +1,33 @@
+@startuml
+' Reflects: apps/web/src/core/rxdb/database.ts, apps/server/src/sync/sync.service.ts, apps/server/src/shared/sse-sync-broadcast.service.ts
+left to right direction
+
+package "Browser (RxDB + REST)" {
+  [useRxQuery] as Query
+  [useRxMutation\n(item, listItem)] as RxMut
+  [useMutation REST\n(household, store, section, list)] as RestMut
+  database "IndexedDB\n(6 Collections)" as LocalDB
+  [EventSource\n(/api/v1/sync/stream)] as SSEClient
+}
+
+package "NestJS Server" {
+  [REST Controllers] as RestCtrl
+  [SyncController\n(pull / push / stream)] as SyncCtrl
+  [SyncService\n(push -> item/listItem only)] as SyncSvc
+  [SseSyncBroadcastService\n+ SseBroadcastService] as Broadcaster
+  database "SQLite\n(Prisma)" as ServerDB
+}
+
+Query <-- LocalDB : reactive reads
+RxMut --> LocalDB : optimistic local write\n(cuid2 ID)
+LocalDB --> SyncCtrl : push (item, listItem)
+SyncCtrl --> SyncSvc
+SyncSvc --> ServerDB : validate access,\nlist != COMPLETED,\nserver updatedAt
+SyncSvc --> LocalDB : conflict docs /\ntombstones
+RestMut --> RestCtrl : Bearer JWT
+RestCtrl --> ServerDB : $transaction +\nCascadeSoftDelete
+RestCtrl --> Broadcaster
+SyncSvc --> Broadcaster
+Broadcaster --> SSEClient : SYNC_CHANGED(collections)\n/ HOUSEHOLD_REMOVED
+SSEClient --> LocalDB : trigger scoped pull\n(updatedAt, id)
+@enduml

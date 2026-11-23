@@ -1,4 +1,4 @@
-# ADR 007: Phase 4 Local-First Strategy
+# GRO-ADR-007: Phase 4 Local-First Strategy
 
 **Status:** Accepted  
 **Date:** 2026-03-23  

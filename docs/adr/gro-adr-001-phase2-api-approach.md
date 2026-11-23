@@ -1,4 +1,4 @@
-# ADR 001: Phase 2 API Approach - Simple REST over Code Generation
+# GRO-ADR-001: Phase 2 API Approach - Simple REST over Code Generation
 
 **Status:** Accepted  
 **Date:** 2026-01-09  
@@ -165,7 +165,7 @@ No major API redesign required, just endpoint additions.
 - `phase-2-api-proxy.md` (retired to git history)
 - `PHASE-2-MIGRATION.md` (retired to git history)
 - [RxDB Replication Protocols](https://rxdb.info/replication.html)
-- [Project Status](../../planning/tickets/PROJECT-STATUS.md)
+- [Backlog & Programme Status](../../specs/BACKLOG.md)
 
 ---
 

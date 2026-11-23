@@ -1,4 +1,4 @@
-# ADR 010: Validated Config Module — Module Singleton, Not Nest DI
+# GRO-ADR-010: Validated Config Module — Module Singleton, Not Nest DI
 
 **Status:** Accepted
 **Date:** 2026-08-03
@@ -19,7 +19,7 @@ six call sites across the server (`main.ts`, `app.module.ts`, `prisma.service.ts
 - Values were untyped strings; consumers hand-coerced and hand-defaulted.
 - There was no single, auditable list of what the server needs at runtime.
 
-[NestJS conventions](../rules/nestjs.md) mandate explicit constructor injection for
+[NestJS conventions](../../.opencode/skills/coding-standards/structure-quality.md) mandate explicit constructor injection for
 dependencies. The review of GROCERUN-51 flagged the deliverable's design choice —
 a module-level singleton `export const env` rather than an `@Injectable()`
 `ConfigService` — as a deviation from that norm, and asked for a decision.
@@ -132,7 +132,7 @@ undocumented.
 
 ## References
 
-- [NestJS conventions](../rules/nestjs.md) — the constructor-injection norm this ADR scopes a deviation from
+- [NestJS conventions](../../.opencode/skills/coding-standards/structure-quality.md) — the constructor-injection norm this ADR scopes a deviation from
 - `apps/server/src/config.ts` — the validated config module
 - `apps/server/test/config.spec.ts` — schema + formatter unit tests
 - `2026-08-03_review_feat-grocerun-51-validated-config.md` (retired to git history) — finding GROCERUN-51-01 raised this question

@@ -1,4 +1,4 @@
-# ADR 004: Inverted Feature Flags for Phase 2 Migration
+# GRO-ADR-004: Inverted Feature Flags for Phase 2 Migration
 
 **Status:** Accepted  
 **Date:** 2026-01-09  
@@ -300,7 +300,7 @@ For each domain:
 
 - `PHASE-2-MIGRATION.md` (retired to git history) - Tracking document
 - `phase-2-api-proxy.md` (retired to git history) - Overall strategy
-- [ADR 001: Simple REST + Zod](001-phase2-api-approach.md) - API approach
+- [ADR 001: Simple REST + Zod](./gro-adr-001-phase2-api-approach.md) - API approach
 
 ---
 

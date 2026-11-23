@@ -1,0 +1,121 @@
+@startuml
+' Reflects: apps/server/prisma/schema.prisma
+hide circle
+skinparam linetype ortho
+
+entity "User" {
+  * id : String <<PK>>
+  --
+  email : String <<UK>>
+  name : String?
+}
+
+entity "Account" {
+  * id : String <<PK>>
+  --
+  * userId : String <<FK>>
+  provider : String
+  providerAccountId : String
+}
+
+entity "Household" {
+  * id : String <<PK>>
+  --
+  * ownerId : String <<FK>>
+  name : String
+  deleted : Boolean
+  deletedAt : DateTime?
+  updatedAt : DateTime
+}
+
+entity "HouseholdMember" {
+  * id : String <<PK>>
+  --
+  * householdId : String <<FK>>
+  * userId : String <<FK>>
+}
+
+entity "Store" {
+  * id : String <<PK>>
+  --
+  * householdId : String <<FK>>
+  name : String
+  location : String?
+  deleted : Boolean
+  deletedAt : DateTime?
+  updatedAt : DateTime
+}
+
+entity "Section" {
+  * id : String <<PK>>
+  --
+  * storeId : String <<FK>>
+  name : String
+  order : Int
+  deleted : Boolean
+  deletedAt : DateTime?
+  updatedAt : DateTime
+}
+
+entity "Item" {
+  * id : String <<PK>>
+  --
+  * storeId : String <<FK>>
+  sectionId : String? <<FK>>
+  name : String
+  defaultUnit : String?
+  purchaseCount : Int
+  lastPurchased : DateTime?
+  deleted : Boolean
+  deletedAt : DateTime?
+  updatedAt : DateTime
+}
+
+entity "List" {
+  * id : String <<PK>>
+  --
+  * storeId : String <<FK>>
+  name : String
+  status : PLANNING | SHOPPING | COMPLETED
+  deleted : Boolean
+  deletedAt : DateTime?
+  updatedAt : DateTime
+}
+
+entity "ListItem" {
+  * id : String <<PK>>
+  --
+  * listId : String <<FK>>
+  * itemId : String <<FK>>
+  isChecked : Boolean
+  quantity : Float
+  unit : String?
+  purchasedQuantity : Float?
+  deleted : Boolean
+  deletedAt : DateTime?
+  updatedAt : DateTime
+}
+
+entity "Invitation" {
+  * id : String <<PK>>
+  --
+  * householdId : String <<FK>>
+  * creatorId : String <<FK>>
+  token : String <<UK>>
+  status : ACTIVE | COMPLETED | EXPIRED | REVOKED
+  expiresAt : DateTime
+}
+
+User ||--o{ Account
+User ||--o{ Household : owns
+User ||--o{ HouseholdMember
+Household ||--o{ HouseholdMember
+Household ||--o{ Store
+Household ||--o{ Invitation
+Store ||--o{ Section
+Store ||--o{ Item
+Store ||--o{ List
+Section |o--o{ Item
+List ||--o{ ListItem
+Item ||--o{ ListItem
+@enduml

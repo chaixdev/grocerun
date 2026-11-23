@@ -1,4 +1,4 @@
-# ADR 002: Evolutive Architecture Migration Strategy
+# GRO-ADR-002: Evolutive Architecture Migration Strategy
 
 **Status:** Accepted  
 **Date:** 2025-12-20  
@@ -218,7 +218,7 @@ With a rewrite, discovering RxDB issues means **starting over**.
 
 ## References
 
-- [Project Status](../../planning/tickets/PROJECT-STATUS.md) - Phase tracking
+- [Backlog & Programme Status](../../specs/BACKLOG.md)
 - `phase-2-api-proxy.md` (retired to git history)
 - [RxDB Documentation](https://rxdb.info/) - Target architecture
 - [Incrementalism vs Revolution in Software](https://www.joelonsoftware.com/2000/04/06/things-you-should-never-do-part-i/)

@@ -1,12 +1,12 @@
-# ADR 005: E2E Testing with Playwright + Vitest
+# GRO-ADR-005: E2E Testing with Playwright + Vitest
 
-**Status:** Superseded by [ADR 008](./008-testing-strategy-revision.md) (2026-06-10)  
+**Status:** Superseded by [ADR 008](./gro-adr-008-testing-strategy-revision.md) (2026-06-10)  
 **Date:** 2026-01-10  
 **Updated:** 2026-06-10 — Marked superseded  
 **Deciders:** Development Team  
 **Context:** Phase 2 Complete - Need Testing Strategy for Local-First Architecture
 
-> ⚠️ **This ADR is superseded.** The architecture has shifted (Next.js purge, RxDB local-first without service workers), the Playwright suite is dead (87 failures, last run March 2026), and a Vitest-dominant testing pyramid with a small critical Playwright journey suite is now the strategy. See [ADR 008](./008-testing-strategy-revision.md) for the current approach.
+> ⚠️ **This ADR is superseded.** The architecture has shifted (Next.js purge, RxDB local-first without service workers), the Playwright suite is dead (87 failures, last run March 2026), and a Vitest-dominant testing pyramid with a small critical Playwright journey suite is now the strategy. See [ADR 008](./gro-adr-008-testing-strategy-revision.md) for the current approach.
 
 ---
 
@@ -63,7 +63,7 @@ After completing Phase 2 (NestJS API migration) and database consolidation, we n
 - ✅ **Native TypeScript** - First-class TypeScript support
 - ✅ **Complements Playwright** - Different testing layers, no overlap
 
-**See [Testing Tool Evaluation](./005b-testing-tool-evaluation.md) for comprehensive analysis of why Playwright beats Cypress for local-first architecture.**
+**See [Testing Tool Evaluation](./gro-adr-005b-testing-tool-evaluation.md) for comprehensive analysis of why Playwright beats Cypress for local-first architecture.**
 
 ### Architecture
 
@@ -242,7 +242,7 @@ export default defineConfig({
 - ❌ **Paid parallelization** - $75/month (Playwright is free)
 - ❌ **Iframe limitations** - Issues with service workers and storage APIs
 
-**Decision:** Excellent for traditional SSR apps, but inadequate for local-first architecture. **See [Testing Tool Evaluation](./005b-testing-tool-evaluation.md) for detailed comparison.**
+**Decision:** Excellent for traditional SSR apps, but inadequate for local-first architecture. **See [Testing Tool Evaluation](./gro-adr-005b-testing-tool-evaluation.md) for detailed comparison.**
 
 ### 2. Vitest + Testing Library ✅ (Adopted for Units)
 
@@ -444,7 +444,7 @@ jobs:
 
 ## References
 
-- **[Testing Tool Evaluation](./005b-testing-tool-evaluation.md)** - Comprehensive analysis of why Playwright beats Cypress for local-first
+- **[Testing Tool Evaluation](./gro-adr-005b-testing-tool-evaluation.md)** - Comprehensive analysis of why Playwright beats Cypress for local-first
 - `test-scenarios.md` (retired to git history) - Detailed test case specifications (79 scenarios)
 - [Playwright Documentation](https://playwright.dev/docs/intro)
 - [Vitest Documentation](https://vitest.dev/guide/)
@@ -454,6 +454,6 @@ jobs:
 
 ## Related ADRs
 
-- [ADR 001](./001-phase2-api-approach.md) - Phase 2 API migration
-- [ADR 002](./002-evolutive-architecture.md) - Evolutive architecture approach
-- [ADR 003](./003-jwt-authentication.md) - JWT authentication
+- [ADR 001](./gro-adr-001-phase2-api-approach.md) - Phase 2 API migration
+- [ADR 002](./gro-adr-002-evolutive-architecture.md) - Evolutive architecture approach
+- [ADR 003](./gro-adr-003-jwt-authentication.md) - JWT authentication

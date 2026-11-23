@@ -1,4 +1,4 @@
-# ADR 009: Mobile Auth Session Restoration — oidc-spa Primary, Bounded Token Cache Fallback
+# GRO-ADR-009: Mobile Auth Session Restoration — oidc-spa Primary, Bounded Token Cache Fallback
 
 **Status:** Accepted
 **Date:** 2026-06-15
