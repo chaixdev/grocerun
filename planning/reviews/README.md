@@ -4,13 +4,14 @@ Code review output from the `grocerun-deep-reviewer`. Named by date and branch.
 
 ## Active Reviews (Post-1.0)
 
-| Date | Branch | Verdict | Summary |
-|------|--------|---------|---------|
-| 2026-08-12 | — | — | [Documentation staleness audit](2026-08-12_audit_documentation-staleness.md) |
-| 2026-08-05 | `feat/grocerun-64-collaborative-shopping` | ✅ Approve with nits | Collaborative shopping — lock removed |
-| 2026-08-05 | `feature/grocerun-69-auth-consolidation` | 🔁 Request changes | Auth facade — 3 CRITICAL findings |
-| 2026-08-04 | `fix/sse-transport-overfetch` | 🔁 Request changes | SSE collection routing — 3 HIGH regressions |
-| 2026-08-03 | `feat/grocerun-51-validated-config` | 🔁 Request changes | Validated config — needs Injectable ConfigService |
+| Date | Branch | Verdict | Resolution / Status | Summary |
+|------|--------|---------|---------------------|---------|
+| 2026-08-12 | — | — | In progress | [Documentation staleness audit](2026-08-12_audit_documentation-staleness.md) |
+| 2026-08-06 | `feature/grocerun-63-validated-sync` | 🔁 Request changes | ✅ Resolved & merged to `main` | [GROCERUN-63 validated sync](2026-08-06_review_grocerun-63-validated-sync.md) |
+| 2026-08-05 | `feat/grocerun-64-collaborative-shopping` | ✅ Approve with nits | ✅ Merged to `main` | [Collaborative shopping — lock removed](2026-08-05_review_feat-grocerun-64-collaborative-shopping.md) |
+| 2026-08-05 | `feature/grocerun-69-auth-consolidation` | 🔁 Request changes | ✅ Resolved & merged to `main` | [Auth facade — CRITICAL findings resolved](2026-08-05_review_feature-grocerun-69-auth-consolidation.md) |
+| 2026-08-04 | `fix/sse-transport-overfetch` | 🔁 Request changes | ✅ Fixes & tests landed on `main` (`GROCERUN-61`) | [SSE collection routing & hardening](2026-08-04_review_fix-sse-transport-overfetch.md) |
+| 2026-08-03 | `feat/grocerun-51-validated-config` | 🔁 Request changes | ✅ Merged (`config.spec.ts` + ADR 010 added; `STORAGE_LOCAL_FS_PATH` conditional rule deferred to `GROCERUN-53`) | [Validated config module](2026-08-03_review_feat-grocerun-51-validated-config.md) |
 
 ## Archived Reviews
 

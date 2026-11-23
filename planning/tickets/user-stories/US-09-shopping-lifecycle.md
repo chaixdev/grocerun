@@ -3,7 +3,9 @@
 > *"As a user, I need the app to behave differently when I'm planning versus when I'm actually shopping."*
 
 ## Status
-🔲 **PLANNED**
+🔲 **PLANNED** *(Collaborative shopping semantics & `TripSummary` carry-over implemented in `GROCERUN-64` / `GROCERUN-20`; remaining shopping-mode UX polish pending)*
+
+> **Update (`GROCERUN-64`, Aug 2026):** The exclusive shopper lock (`assignedTo`) was removed in favor of collaborative shopping — any household member can edit `PLANNING` and `SHOPPING` lists simultaneously, while `COMPLETED` remains immutable. Implement remaining shopping-mode polish against collaborative semantics rather than single-shopper locking.
 
 ## Goal
 Implement a state machine for lists (Planning → Shopping → Archived) with distinct UI modes optimized for each context.
@@ -79,4 +81,4 @@ wakeLock.release();
 
 ---
 
-**Last Updated:** January 11, 2026
+**Last Updated:** November 23, 2026

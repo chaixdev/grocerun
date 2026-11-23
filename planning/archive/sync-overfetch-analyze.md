@@ -1,7 +1,7 @@
 # Sync Overfetch Analysis
 
 > **Created:** 2026-06-12
-> **Status:** Open
+> **Status:** Superseded by `GROCERUN-61`, `GROCERUN-71`, and [`architecture-simplification-implementation-path.md`](../tickets/architecture-simplification-implementation-path.md)
 > **Triggers:** A single client-side mutation (e.g., toggling a list item) generates 6–7 HTTP requests.
 
 ## Current state

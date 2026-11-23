@@ -143,8 +143,7 @@ Simultaneously make sync server-ordered, replace REST mutation paths, redesign r
 
 1. Deploy server and web together. During rollout, a new web client should tolerate a temporarily present `assignedTo` field; the server may remove the field only after the web bundle with status-only UI is available. The migration itself should preserve browser data rather than forcing reset.
 2. Run the focused suites, then `npm test`, `npm run lint`, and the affected Playwright journey(s).
-3. Run the required Aikido security scan for the implementation changes.
-4. Update Plane `GROCERUN-64` with the implemented contract, test evidence, and documentation debt. Only then move it from Backlog to Todo/In Progress according to the programme workflow.
+3. Update Plane `GROCERUN-64` with the implemented contract, test evidence, and documentation debt. Only then move it from Backlog to Todo/In Progress according to the programme workflow.
 
 ## Test Strategy
 

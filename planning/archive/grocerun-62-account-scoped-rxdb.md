@@ -1,7 +1,7 @@
 # Ticket: GROCERUN-62 — Isolate RxDB data by authenticated account
 
-**Status:** done
-**Source:** Plane ticket `GROCERUN-62`, playbook `architecture-simplification-implementation-path.md`, destroy-on-shrink contract in `wiki/technical-design/rxdb-sync-protocol.md § Database Lifecycle`
+**Status:** done (archived; implemented in commit `5098d78`)  
+**Source:** `GROCERUN-62`, playbook [`architecture-simplification-implementation-path.md`](../tickets/architecture-simplification-implementation-path.md), destroy-on-shrink contract in `wiki/technical-design/rxdb-sync-protocol.md § Database Lifecycle`
 
 ## Outcome
 
@@ -33,20 +33,20 @@ builds the new one from scratch.
 
 ## Acceptance Criteria
 
-- [ ] `getRxDb()` opens `grocerun-{accountKey}-v9`; two different account keys map to
+- [x] `getRxDb()` opens `grocerun-{accountKey}-v9`; two different account keys map to
       two different database names.
-- [ ] When the account key changes (without a page reload), the previously opened
+- [x] When the account key changes (without a page reload), the previously opened
       database is closed and a new one is opened for the new key; no stale `dbPromise`
       is returned.
-- [ ] `resetRxDb()` removes the account-scoped database for the *current* account and
+- [x] `resetRxDb()` removes the account-scoped database for the *current* account and
       re-initialises cleanly.
-- [ ] Logout/invalidation continues to tear down SSE + replications (preserved from
+- [x] Logout/invalidation continues to tear down SSE + replications (preserved from
       GROCERUN-69), and pending writes are handled per the recorded semantics (see
       "Pending-write semantics" below).
-- [ ] A Playwright test signs in as account A, verifies A's data renders, signs in as
+- [x] A Playwright test signs in as account A, verifies A's data renders, signs in as
       account B in the same browser context, and verifies none of A's data renders
       before or after B's first sync.
-- [ ] No data from the previous account can render after the new account's first sync.
+- [x] No data from the previous account can render after the new account's first sync.
 
 ## Context
 
@@ -163,8 +163,6 @@ public API signatures do not change.
 - **Browser (e2e):** `account-switch.spec.ts` proves A's data never renders for B.
 - **Manual:** two-account sign-in in one profile; confirm IndexedDB shows two databases
   (`grocerun-{subA}-v9` and `grocerun-{subB}-v9`) and only the active one is open.
-- **Security scan:** mandatory per playbook (`aikido` skill) — code changes to persistence/
-  auth lifecycle.
 
 ## Open Questions / Follow-Ups
 

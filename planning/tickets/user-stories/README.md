@@ -5,9 +5,9 @@ This directory contains consolidated user stories for Grocerun, migrated from th
 ## Story Index
 
 ### ✅ Implemented
-- [US-3: Household Collaboration](./US-03-household-collaboration.md) - Multi-user households with invitation system
+- [US-3: Household Collaboration](./US-03-household-collaboration.md) - Multi-user households with invitation system and live SSE sync
 - [US-6: Responsive Shell](./US-06-responsive-shell.md) - Mobile/desktop responsive navigation
-- [US-8: Store Management](./US-08-store-management.md) - Store catalog and basic configuration
+- [US-8: Store Management](./US-08-store-management.md) - Store catalog, unified store page (`/stores/$storeId`, `GROCERUN-6`), and section management (add/remove/drag-reorder)
 
 ### ⚠️ Partially Implemented
 - [US-7: Dashboard Experience](./US-07-dashboard-experience.md) - Active lists dashboard (archived lists pending)
@@ -36,11 +36,12 @@ This directory contains consolidated user stories for Grocerun, migrated from th
 
 ## Related Documentation
 
-- [Test Scenarios](../test-scenarios.md) - E2E test definitions
+- [Test Scenarios (Archived)](../../archive/test-scenarios.md) - Historical E2E test definitions (superseded by ADR 008)
 - [Product Evolution Spec](../product-evolution-spec.md) - Overall product roadmap
-- [Architecture Simplification Path](../tickets/architecture-simplification-implementation-path.md) - Active programme playbook
-- [Project Status](../tickets/PROJECT-STATUS.md) - Current project state
+- [Architecture Simplification Path](../architecture-simplification-implementation-path.md) - Active programme playbook
+- [Project Status](../PROJECT-STATUS.md) - Current project state
+- [Canonical Backlog](../BACKLOG.md) - Full in-repo ticket backlog
 
 ---
 
-**Last Updated:** August 19, 2026
+**Last Updated:** November 23, 2026

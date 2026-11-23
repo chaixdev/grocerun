@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-Grocerun is a **local-first household grocery list app**. The 5-phase migration from Next.js monolith to Vite SPA + NestJS backend is **complete** and **v1.0.0 shipped** on June 17, 2026. The current focus is a **post-1.0 architecture simplification programme** (GROCERUN-48/62–73).
+Grocerun is a **local-first household grocery list app**. The 5-phase migration from Next.js monolith to Vite SPA + NestJS backend is **complete** (`v1.0.0` shipped on June 17, 2026; current monorepo version `1.0.2` in `package.json`). The current focus is a **post-1.0 architecture simplification programme** (`GROCERUN-48`, `GROCERUN-62`–`GROCERUN-73`), tracked 100% in-repo via [`BACKLOG.md`](BACKLOG.md) and [`architecture-simplification-implementation-path.md`](architecture-simplification-implementation-path.md) (Plane retired).
 
 ---
 
@@ -34,7 +34,7 @@ Grocerun enables households to collaboratively manage shopping lists with offlin
 | Auth | oidc-spa | 1.x | Google OIDC authentication (Google-only) |
 | Node.js | Node.js | 22.21.1 | Runtime (managed via .nvmrc) |
 | Workspace | NPM Workspaces | — | Monorepo management |
-| Version | 1.0.0 | — | All workspace packages |
+| Version | 1.0.2 | — | Root monorepo version (`package.json`; `v1.0.0` shipped June 17, 2026) |
 
 ### Architecture Diagram
 
@@ -117,8 +117,8 @@ graph TD
     T69["69 Auth & session facade ✅"]
     T65A["65A Revocation contract ✅"]
     T63["63 Server ordered sync ✅"]
-    T62["62 Account scoped RxDB ← NEXT"]
-    T65B["65B Durable revocation teardown ⛔"]
+    T62["62 Account scoped RxDB ✅"]
+    T65B["65B Durable revocation teardown ← NEXT"]
     T71["71 Sync collection policy"]
     T70["70 Remove duplicate REST writes"]
     T72["72 REST to RxDB convergence"]
@@ -167,11 +167,11 @@ graph TD
 |---|--------|--------|-------|
 | 1 | GROCERUN-64 | ✅ Done | Collaborative shopping — exclusive lock removed, review approved |
 | 2 | GROCERUN-68 | ✅ Done | Offline window & rebase policy in ADR 007 Refinements |
-| 3 | GROCERUN-69 | ✅ Done | Auth/session facade — 3 CRITICAL review findings resolved, merged |
+| 3 | GROCERUN-69 | ✅ Done | Auth/session facade — CRITICAL review findings resolved, merged |
 | 4 | GROCERUN-65A | ✅ Done | Revocation contract (Stage A) — destroy-on-shrink rule documented, no code |
 | 5 | GROCERUN-63 | ✅ Done | Validated, server-ordered sync — Zod validation, server timestamps, typed conflicts |
-| 6 | GROCERUN-62 | ← **Next** | Account-scoped RxDB isolation — plan written (`grocerun-62-account-scoped-rxdb.md`) |
-| 7 | GROCERUN-65B | ⛔ Blocked | Durable revocation teardown (Stage B) — blocked by GROCERUN-62 |
+| 6 | GROCERUN-62 | ✅ Done | Account-scoped RxDB (`grocerun-{accountKey}-v9`), teardown-on-switch, E2E isolation test |
+| 7 | GROCERUN-65B | ← **Next (Ready)** | Durable revocation teardown (Stage B) — [`grocerun-65b-durable-revocation-teardown.md`](grocerun-65b-durable-revocation-teardown.md) |
 | 8 | GROCERUN-71 | — | Server sync collection policy |
 | 9 | GROCERUN-70 | — | Remove duplicate REST writes |
 | 10 | GROCERUN-72 | — | REST-to-RxDB convergence |
@@ -182,11 +182,13 @@ graph TD
 
 ### Additional Post-1.0 Work (Outside Programme)
 
-| Ticket | Branch | Status | Summary |
-|--------|--------|--------|---------|
-| GROCERUN-51 | `feat/grocerun-51-validated-config` | 🔁 Needs changes | Zod-validated config module — needs `@Injectable()` ConfigService |
-| GROCERUN-61 | `fix/sse-transport-overfetch` | 🔁 Needs changes | SSE collection-aware routing — 3 HIGH regressions found |
-| GROCERUN-14 | — | 🔲 Planned | Photo field on shopping list items (brainstorm promoted to ticket) |
+| Ticket | Status | Summary |
+|--------|--------|---------|
+| GROCERUN-51 | ✅ Done | Zod-validated config module (`apps/server/src/config.ts`, `config.spec.ts`, ADR 010; conditional `STORAGE_LOCAL_FS_PATH` check moves to `GROCERUN-53`) |
+| GROCERUN-61 | ✅ Implemented | SSE collection-aware routing, `HEARTBEAT`, per-op cache, and unit/integration tests landed on `main` (SSE E2E deferred to `GROCERUN-67`) |
+| GROCERUN-14 | 🔲 Planned | Photo field on shopping list items ([`GROCERUN-14-photo-field-on-items.md`](GROCERUN-14-photo-field-on-items.md)); gated by `53` + simplification programme |
+
+See [`BACKLOG.md`](BACKLOG.md) for the full in-repo backlog (Plane retired).
 
 ---
 
@@ -244,9 +246,10 @@ PORT=3001
 
 ### Documentation
 - [`planning/tickets/PROJECT-STATUS.md`](PROJECT-STATUS.md) — This file
+- [`planning/tickets/BACKLOG.md`](BACKLOG.md) — Canonical in-repo ticket backlog
 - [`planning/tickets/architecture-simplification-implementation-path.md`](architecture-simplification-implementation-path.md) — Active programme playbook
 - [`planning/tickets/user-stories/README.md`](user-stories/README.md) — User story index
-- [`wiki/adr/`](../../wiki/adr/) — 10 Architecture Decision Records
+- [`wiki/adr/`](../../wiki/adr/) — Architecture Decision Records (001–010)
 - [`wiki/rules/coding-standards.md`](../../wiki/rules/coding-standards.md) — Canonical coding standards
 - [`wiki/development/agentic-workflow.md`](../../wiki/development/agentic-workflow.md) — AI agent SOP
 
@@ -268,8 +271,8 @@ PORT=3001
 
 ## Testing
 
-- **E2E suite**: 3 Playwright journey specs (14/14 passing, Chromium)
-- **Unit/integration**: 100+ tests across server, web, and DTO packages
+- **E2E suite**: 4 Playwright journey specs (`smoke`, `list-journey`, `shopping-journey`, `account-switch`)
+- **Unit/integration**: 315 passing tests across monorepo (`153` server, `110` web, `52` DTO)
 - **Testing strategy**: Vitest pyramid for domain logic + Playwright journeys for critical flows (ADR 008)
 - **CI**: `test.yml` on every PR/push, `playwright-nightly.yml` scheduled
 
@@ -294,12 +297,11 @@ PORT=3001
 
 ## Next Steps
 
-1. **GROCERUN-62** — Implement account-scoped RxDB isolation (plan written, next in programme)
-2. **GROCERUN-51** — Address MEDIUM review findings (injectable ConfigService, config tests)
-3. **GROCERUN-61** — Address 3 HIGH review findings (user exclusion, collection manifest gaps, heartbeat)
-4. **Programme continuation** — GROCERUN-62 → 65B → 71 → 70 → 72 → 73 → 48 → 67 → 66
-5. **Product features** — US-1 (Autocomplete), US-2 (Common Items), US-5 (Mobile Qty Editing), US-9 (Shopping Lifecycle), GROCERUN-14 (Photo field)
+1. **GROCERUN-65B** — Implement durable revocation teardown (`grocerun-65b-durable-revocation-teardown.md`, unblocked by `GROCERUN-62`)
+2. **Programme continuation** — `GROCERUN-65B → 71 → 70 → 72 → 73 → 48 → 67 → 66`
+3. **Production readiness & media** — `GROCERUN-53` (durable local media storage) + `GROCERUN-50/52/55` (see [`BACKLOG.md`](BACKLOG.md))
+4. **Product features** — `GROCERUN-7` (item ordering), `GROCERUN-11/32/33` (activity feed & notifications), `GROCERUN-14` (item photos), `US-1`, `US-2`, `US-5`, `US-9`
 
 ---
 
-**Last Updated:** August 19, 2026
+**Last Updated:** November 23, 2026

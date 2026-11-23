@@ -3,58 +3,41 @@
 > *"As a user, I want to manage where I shop and how those stores are laid out."*
 
 ## Status
-⚠️ **PARTIALLY IMPLEMENTED** (January 2026)
+✅ **IMPLEMENTED** (Updated via `GROCERUN-6`)
 
 ## Goal
-Provide a catalog view to manage stores and a configuration interface to customize store details and section layouts.
+Provide a catalog view to manage stores and a unified configuration interface to customize store details and section layouts.
 
 ## Implementation Status
 
 ### ✅ Completed Features
 - **Catalog View**: `/stores` page lists all stores, grouped by household
-- **Store Card**: Displays store name, location, and navigation to lists
-- **Add Store**: Users can create stores within their households
-- **Basic Store Config**: Name and location fields supported
-- **Authorization**: Household-scoped access enforced
-  - Users only see stores from their households
-  - Cross-household isolation validated
+- **Store Card**: Displays store name, location; tapping card opens store details/config (`GROCERUN-5`)
+- **Unified Store Detail & Config**: `/stores/$storeId` single page with inline name/location edit, sections management, store lists, and collapsed delete confirmation (`GROCERUN-6`)
+- **Section Management UI**: Add, remove, inline rename, and drag-reorder sections (`SectionList.tsx`)
+- **Authorization**: Household-scoped access enforced via `AccessService` and RxDB pull sync
 
-### 🔲 Pending Features
-- Store images/photos
-- Section management UI (add, remove, reorder sections)
-- Section-based item sorting in lists
-- Store-specific item catalog
-
-## Test Coverage
-
-**E2E Tests:**
-- **STORE-005** (apps/e2e/tests/stores/authorization.spec.ts): 
-  - Validates store creation and household member visibility
-- **STORE-006** (apps/e2e/tests/stores/authorization.spec.ts):
-  - Validates cross-household store isolation
-- **Security Tests** (apps/e2e/tests/security/xss.spec.ts):
-  - XSS protection for store names
-  - SQL injection protection for store search/filtering
-
-**API Tests** (apps/e2e/tests/api/jwt.spec.ts):
-- **API-002**: Household-scoped store access validation
+### 🔲 Follow-up Enhancements (Tracked in `BACKLOG.md`)
+- Store images/photos (`imageUrl` advanced field exists; full media infra tracked under `GROCERUN-53`/`14`)
+- Per-store and -section item ordering (`GROCERUN-7`)
+- Household-level multi-store item catalog (`GROCERUN-13`)
 
 ## Technical Implementation
 
 **Backend:**
-- Schema: `Store` table with household foreign key, sections relation
-- Actions: Store CRUD operations in `apps/web/src/actions/`
-- Authorization: Household membership validated for all store operations
+- Schema: `Store` & `Section` tables with household/store relations (`apps/server/prisma/schema.prisma`)
+- Modules: `StoresModule`, `SectionsModule` (`apps/server/src/stores/`, `apps/server/src/sections/`)
 
 **Frontend:**
-- Page: `apps/web/src/app/stores/page.tsx`
-- Component: `HouseholdStoreGroup` for grouped display
-- State Management: Server components with Server Actions
+- Route: `apps/web/src/routes/stores_.$storeId.tsx` + `stores.tsx`
+- Feature components: `apps/web/src/features/stores/components/` (`StoreDirectory/`, `SectionList.tsx`, `StoreForm.tsx`)
+- State: RxDB local-first reads + NestJS REST mutations
 
 ## Related Documentation
-- [Test Scenarios](../test-scenarios.md) - STORE-001 through STORE-006
-- [Domain Model](../../architecture/domain-model.md)
+- [Test Scenarios (Archived)](../../archive/test-scenarios.md)
+- [Domain Model](../../../wiki/architecture/domain-model.md)
+- [Canonical Backlog](../BACKLOG.md)
 
 ---
 
-**Last Updated:** January 11, 2026
+**Last Updated:** November 23, 2026

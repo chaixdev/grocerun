@@ -6,8 +6,7 @@ artifacts that have not yet been promoted to canonical documentation.
 ## Directory Guide
 
 ### `tickets/`
-Concrete work items: phase migration docs, user stories, product evolution spec,
-design specifications, test design docs.
+Concrete work items, roadmap, and user stories. In-repo markdown is the single source of truth for planning and backlog tracking.
 
 Items here should read like lightweight tickets:
 - enough product context to explain why the work matters
@@ -18,8 +17,14 @@ They should **not** be overly opinionated about the solution space.
 Detailed solution design belongs in `brainstorm/`.
 
 **Key files:**
-- `PROJECT-STATUS.md` — Current state, phase progress, next steps
+- `PROJECT-STATUS.md` — Current state, programme progress, environment, next steps
+- `BACKLOG.md` — Canonical in-repo backlog (`GROCERUN-1`–`73`, exported from Plane)
+- `architecture-simplification-implementation-path.md` — Active programme playbook (`GROCERUN-48`, `62`–`73`)
+- `grocerun-65b-durable-revocation-teardown.md` — Next ready implementation ticket
+- `GROCERUN-14-photo-field-on-items.md`, `item-ordering.md`, `notification-data-model.md`, `forgejo-migration.md` — Planned feature/infra specs
 - `user-stories/` — User stories tracked with implementation status (✅ ⚠️ 🔲)
+
+Completed tickets and superseded design drafts are moved to `archive/`.
 
 ### `brainstorm/`
 Speculative solution exploration. Proposals, designs, and investigations that

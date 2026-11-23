@@ -48,7 +48,7 @@ Mobile (< 768px):       Desktop (>= 768px):
 ```
 
 ## Related Documentation
-- [Design System](../../design/) - Navigation component specs (if available)
+- Navigation layout is implemented in `apps/web/src/components/layout/` (`Sidebar`, mobile bottom nav)
 
 ---
 

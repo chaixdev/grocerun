@@ -42,21 +42,15 @@ Provide a settings area for user profile management, theme preferences, and hous
 
 ## Technical Implementation
 
-**Backend:**
-- Page: `apps/web/src/app/settings/page.tsx`
-- Component: `SettingsForm` with `InvitationManager` embedded
-- Actions: Household CRUD, invitation management
-- See: [ADR-003: JWT Authentication](../../adr/003-jwt-authentication.md)
-
-**Frontend:**
-- Component: `InvitationManager` (apps/web/src/features/households/components/Invitations/)
-- State: Server-side data fetching with Prisma
-- Interactions: Dialog-based workflows for household operations
+**Implementation:**
+- Route & components: `apps/web/src/routes/settings.tsx`, `apps/web/src/features/households/components/Invitations/`
+- Auth & session facade: `apps/web/src/core/auth/` (`GROCERUN-69`)
+- See: [ADR-003: JWT Authentication](../../../wiki/adr/003-jwt-authentication.md)
 
 ## Related Documentation
-- [Test Scenarios](../test-scenarios.md) - AUTH-004, AUTH-006
-- [Household Invitation System](../../design/household-invitation-system.md)
+- [Test Scenarios (Archived)](../../archive/test-scenarios.md)
+- [Household Invitation System (Archived)](../../archive/household-invitation-system.md)
 
 ---
 
-**Last Updated:** June 14, 2026
+**Last Updated:** November 23, 2026

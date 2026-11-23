@@ -2,8 +2,8 @@
 
 **Status:** planned execution playbook  
 **Priority:** first programme of work  
-**Source:** [Backlog Dependency Overview](backlog-dependency-overview.md), architecture and complexity audits, and Plane tickets `GROCERUN-48`, `GROCERUN-62`–`GROCERUN-73`  
-**Last reviewed:** 2026-08-05
+**Source:** [Backlog](../archive/backlog-dependency-overview.md) (archived snapshot), [Canonical Backlog](BACKLOG.md), architecture and complexity audits, and `GROCERUN-48`, `GROCERUN-62`–`73`  
+**Last reviewed:** 2026-11-23
 
 ## Progress
 
@@ -19,7 +19,7 @@
 
 ## Purpose
 
-This document defines how a user or coding agent should execute the architecture-simplification backlog. It is an ordering and handoff guide, not a replacement for the individual Plane tickets.
+This document defines how a user or coding agent should execute the architecture-simplification backlog. It is an ordering and handoff guide, complementing the individual ticket specs in [`BACKLOG.md`](BACKLOG.md) and `planning/tickets/`.
 
 The programme should leave Grocerun with:
 
@@ -55,30 +55,30 @@ Preserve these boundaries throughout the programme:
 
 ### Relationship to the existing Phase 5 plan
 
-`planning/archive/phase-migration/PHASE-5-SIMPLIFICATION.md` remains useful history and establishes the narrow local-first scope, but it contains decisions that this programme intentionally revisits: exclusive shopping-lock enforcement, client-influenced timestamp behavior, selective local cleanup, duplicate REST mutation paths, and manual/SSE recovery layering. Use this playbook and the current Plane tickets for new implementation order. `GROCERUN-66` will reconcile the older Phase 5 document after the new behavior is accepted.
+`planning/archive/phase-migration/PHASE-5-SIMPLIFICATION.md` remains useful history and establishes the narrow local-first scope, but it contains decisions that this programme intentionally revisits: exclusive shopping-lock enforcement, client-influenced timestamp behavior, selective local cleanup, duplicate REST mutation paths, and manual/SSE recovery layering. Use this playbook and [`BACKLOG.md`](BACKLOG.md) for current implementation order. `GROCERUN-66` will reconcile the older Phase 5 document after the new behavior is accepted.
 
 ## How to Use This Plan
 
-### Plane state discipline
+### Ticket state discipline
 
-Do not move the whole programme to Todo at once.
+Do not refine or move the whole programme to Ready/Active at once.
 
-1. Keep downstream work in **Backlog** until its entry gate is satisfied.
-2. Refine the next ticket into an implementation-ready design.
-3. Move it to **Todo** only after scope, acceptance criteria, tests, and dependencies are explicit.
-4. Move it to **In Progress** only when implementation begins.
-5. Move it to **Done** only after verification and acceptance, not merely after code is written.
+1. Keep downstream work in [`BACKLOG.md`](BACKLOG.md) until its entry gate is satisfied.
+2. Refine the next ticket into an implementation-ready design in `planning/tickets/<ticket>.md`.
+3. Mark it Ready only after scope, acceptance criteria, tests, and dependencies are explicit.
+4. Mark it In Progress when implementation begins.
+5. Mark it Done (and move its ticket file to `planning/archive/`) only after verification and acceptance, not merely after code is written.
 
-`GROCERUN-65` is the exception: it has an early contract stage and a later implementation stage. It may remain In Progress across two waves, but must not be marked Done before account-scoped teardown from `GROCERUN-62` exists.
+`GROCERUN-65` is the exception: it has an early contract stage (`65A`, Done) and a later implementation stage (`65B`, Ready in [`grocerun-65b-durable-revocation-teardown.md`](grocerun-65b-durable-revocation-teardown.md)).
 
 ### Required workflow for every ticket
 
 Before implementation:
 
-1. Retrieve the Plane ticket and confirm every entry gate below.
-2. Read `planning/tickets/PROJECT-STATUS.md`, this playbook, the ticket description, relevant ADRs, rules, and technical designs.
+1. Read the ticket spec in `planning/tickets/` / [`BACKLOG.md`](BACKLOG.md) and confirm every entry gate below.
+2. Read `planning/tickets/PROJECT-STATUS.md`, this playbook, relevant ADRs, rules, and technical designs.
 3. Inspect the current code rather than assuming older planning documents still match it.
-4. Record the implementation outline, affected areas, test strategy, documentation impact, and open decisions in the ticket.
+4. Record the implementation outline, affected areas, test strategy, documentation impact, and open decisions in the ticket file.
 5. If the ticket changes accepted architecture, identify the ADR or technical design that must later be superseded under `GROCERUN-66`.
 
 During implementation:
@@ -87,15 +87,14 @@ During implementation:
 2. Update implementation notes, deviations, gotchas, tests, and follow-ups as they are discovered.
 3. Add the lowest-level useful tests within the ticket; do not defer ordinary correctness testing to `GROCERUN-67`.
 4. Run relevant unit, server integration, web, and E2E checks.
-5. Run the mandatory security scan for code changes.
-6. Review high-risk sync, auth, persistence, and lifecycle changes before acceptance.
+5. Review high-risk sync, auth, persistence, and lifecycle changes before acceptance.
 
 At handoff:
 
 1. Confirm the ticket's exit gate below.
-2. Update its Plane description with the implemented contract and any deviation.
+2. Update the ticket doc and [`BACKLOG.md`](BACKLOG.md) with the implemented contract and any deviation.
 3. Record documentation debt for `GROCERUN-66`.
-4. Mark the ticket Done only after its tests pass and no downstream assumption remains ambiguous.
+4. Mark the ticket Done (and archive completed ticket files to `planning/archive/`) only after its tests pass and no downstream assumption remains ambiguous.
 5. Re-evaluate the next ticket against the implementation just delivered.
 
 ## Corrected Programme Graph
@@ -153,7 +152,7 @@ graph TD
     T67 --> T66
 ```
 
-`65A` and `65B` are stages of `GROCERUN-65`, not separate Plane tickets.
+`65A` and `65B` are two stages of `GROCERUN-65` (tracked in `BACKLOG.md` and `grocerun-65b-durable-revocation-teardown.md`).
 
 ## Serial Order for One User or Agent
 

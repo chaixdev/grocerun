@@ -18,38 +18,31 @@ Enable multiple household members to share stores and lists, with real-time upda
 - **Visibility**: New members immediately see shared stores and lists
 - **Household Roles**: Users can be owners or members of households
 - **Leave Household**: Members can leave households they don't own
-
-### 🔲 Pending Features
-- Real-Time Sync (currently requires page refresh)
+- **Real-Time Sync**: Live household updates via SSE + RxDB pull replication
 
 ## Test Coverage
 
-**E2E Tests** (apps/e2e/tests/stores/authorization.spec.ts):
-- **STORE-005**: Validates household member access to shared stores
-  - User A generates invitation → User B joins → Both see same stores
-- **STORE-006**: Validates cross-household isolation
-  - Users in different households cannot see each other's stores
-
-**API Tests** (apps/e2e/tests/api/jwt.spec.ts):
-- **API-002**: Validates household-scoped authorization at API level
+**E2E Tests** (`apps/e2e/tests/`):
+- **Collaborative shopping & multi-user sync** (`shopping-journey.spec.ts`)
+- **Account-scoped local isolation** (`account-switch.spec.ts`)
 
 ## Technical Implementation
 
 **Backend:**
 - Schema: `Invitation` table with token, household, expiration
-- Actions: `createInvitation`, `joinHousehold`, `getInvitationDetails`
-- See: [ADR-003: JWT Authentication](../../adr/003-jwt-authentication.md)
+- Modules: `InvitationsModule`, `HouseholdsModule`, `SyncModule` (SSE broadcast)
+- See: [ADR-003: JWT Authentication](../../../wiki/adr/003-jwt-authentication.md)
 
 **Frontend:**
-- Component: `InvitationManager` (apps/web/src/features/households/components/Invitations/)
+- Component: `InvitationManager` (`apps/web/src/features/households/components/Invitations/`)
 - Location: Embedded in Settings page (`/settings`)
 - Flow: Invitation management happens within settings, not dedicated `/invite/[token]` route
 
 ## Related Documentation
-- [Household Invitation System Design](../../design/household-invitation-system.md)
-- [Test Scenarios](../test-scenarios.md) - STORE-005, STORE-006
-- [Phase 2 Migration Plan](../PHASE-2-MIGRATION.md)
+- [Household Invitation System Design (Archived)](../../archive/household-invitation-system.md)
+- [Test Scenarios (Archived)](../../archive/test-scenarios.md)
+- [Phase 2 Migration Plan (Archived)](../../archive/phase-migration/PHASE-2-MIGRATION.md)
 
 ---
 
-**Last Updated:** January 11, 2026
+**Last Updated:** November 23, 2026
