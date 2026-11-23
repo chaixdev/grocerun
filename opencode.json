@@ -8,11 +8,6 @@
     "bash": {
       "git push*": "deny",
       "git remote *": "deny"
-    },
-    "task": {
-      "plan-reviewer": "allow",
-      "code-reviewer": "allow",
-      "docs-reviewer": "allow"
     }
   }
 }
