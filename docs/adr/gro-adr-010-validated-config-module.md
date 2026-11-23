@@ -77,7 +77,7 @@ services continue to use constructor injection.
 
 ### Costs / risks
 
-- Configuration bypasses Nest DI, deviating from `nestjs.md`. The deviation is
+- Configuration bypasses Nest DI, deviating from the constructor-injection rule (`STR-07` in `structure-quality.md`). The deviation is
   scoped to config only and justified above.
 - Re-reading or varying config at runtime (per-test, per-request, or per-tenant)
   is not possible through DI. Currently unnecessary; if that pressure appears,

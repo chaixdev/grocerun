@@ -100,8 +100,9 @@ the lock. The offline benefit kicks in during the trip if connection drops.
   above was superseded by collaborative shopping. Any authorized household member may edit
   `PLANNING` and `SHOPPING` lists simultaneously; `COMPLETED` remains immutable. Server-wins
   conflict resolution applies to concurrent same-row edits without lock ownership.
-- **Offline window and forced rebase (`GROCERUN-68`):** Established a 15-day soft-delete
-  tombstone retention window and forced local reset/rebase when a client reconnects with a
+- **Offline window and forced rebase (`GROCERUN-68`):** Targeted a 15-day soft-delete
+  tombstone retention window (implemented in `apps/server/src/sync/sync-helpers.ts:4` as
+  `TOMBSTONE_WINDOW_MS = 30` days) and forced local reset/rebase when a client reconnects with a
   stale checkpoint beyond that window.
 
 ---

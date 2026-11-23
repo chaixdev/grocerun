@@ -41,6 +41,7 @@ entity "Store" {
   * householdId : String <<FK>>
   name : String
   location : String?
+  imageUrl : String?
   deleted : Boolean
   deletedAt : DateTime?
   updatedAt : DateTime
@@ -64,6 +65,7 @@ entity "Item" {
   sectionId : String? <<FK>>
   name : String
   defaultUnit : String?
+  note : String?
   purchaseCount : Int
   lastPurchased : DateTime?
   deleted : Boolean

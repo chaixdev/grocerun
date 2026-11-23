@@ -1,12 +1,12 @@
 # GRO-ADR-006: Phase 3 Auth Strategy — Token Endpoint
 
-**Status:** Superseded  
+**Status:** Superseded by [GRO-ADR-009](./gro-adr-009-mobile-auth-session-restoration.md)  
 **Date:** 2026-03-22  
 **Deciders:** Development Team  
 **Context:** Phase 3 — Client-Side Fetching Authentication  
 **Supersedes:** ADR 003 §Rationale.1 (Phase 3 migration path — `credentials: 'include'` approach)
 
-> **Superseded by:** Google-only OIDC integration using `oidc-spa`. Next.js and NextAuth were removed in the Vite SPA refactor. Multi-provider auth is not currently supported — see `google-only-auth-cleanup.md` (retired to git history).
+> **Superseded by:** Pure-SPA OIDC integration using `oidc-spa` (Google and generic PKCE providers per `GROCERUN-39` and [GRO-ADR-009](./gro-adr-009-mobile-auth-session-restoration.md)). Next.js and NextAuth were removed in the Vite SPA refactor.
 
 ---
 
@@ -330,4 +330,4 @@ The `/api/token` route is a separate Next.js API route, not proxied.
 
 **Decision Date:** March 22, 2026  
 **Review Date:** Before Phase 4 (validate RxDB sync compatibility)  
-**Status:** Active
+**Status:** Superseded by [GRO-ADR-009](./gro-adr-009-mobile-auth-session-restoration.md)

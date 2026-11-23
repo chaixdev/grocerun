@@ -1,11 +1,11 @@
 # GRO-ADR-003: JWT Authentication for API Layer
 
-**Status:** Superseded  
+**Status:** Superseded by [GRO-ADR-009](./gro-adr-009-mobile-auth-session-restoration.md)  
 **Date:** 2026-01-09  
 **Deciders:** Development Team  
 **Context:** Phase 2 - API Proxy Layer Authentication Strategy
 
-> **Superseded by:** Google-only OIDC integration using `oidc-spa`. Next.js and NextAuth were removed in the Vite SPA refactor. JWT validation is now handled by `oidc-spa/server` with JWKS, not by shared `AUTH_SECRET`. See `google-only-auth-cleanup.md` (retired to git history).
+> **Superseded by:** Pure-SPA OIDC integration using `oidc-spa` (Google and standard PKCE OIDC providers, [GRO-ADR-009](./gro-adr-009-mobile-auth-session-restoration.md)). Next.js and NextAuth were removed in the Vite SPA refactor. JWT validation is handled by `oidc-spa/server` with JWKS, not by shared `AUTH_SECRET`.
 
 ---
 
@@ -306,4 +306,4 @@ RxDB sync → Get session token → NestJS API
 
 **Decision Date:** January 9, 2026  
 **Review Date:** Before Phase 3 (validate browser integration)  
-**Status:** Active
+**Status:** Superseded by [GRO-ADR-009](./gro-adr-009-mobile-auth-session-restoration.md)

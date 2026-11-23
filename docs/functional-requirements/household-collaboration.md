@@ -21,7 +21,7 @@ Household owners generate single-use, expiring invitation codes for others to jo
 
 **Acceptance criteria**
 
-1. Given a household owner requests an invitation, when created, then a unique `ACTIVE` token is issued with a bounded expiration timestamp (`INVITATION_TIMEOUT_MINUTES`, default 24 hours).
+1. Given a household owner requests an invitation, when created, then a unique `ACTIVE` token is issued with a bounded expiration timestamp (7-day expiry window).
 2. Given an authenticated user submits an `ACTIVE`, unexpired invitation token, when accepted, then the user joins the household and the invitation transitions to `COMPLETED`.
 3. Given an invitation is expired or revoked, when a user attempts to join with it, then access is rejected and expired invites transition to `EXPIRED`.
 4. Given an owner revokes an `ACTIVE` invitation, when later submitted, then it cannot be used to join.
@@ -37,7 +37,7 @@ Non-owner members can leave a household and immediately lose access to its store
 1. Given a non-owner member leaves a household, when the action succeeds, then their membership is removed and the household's stores, items, and lists disappear from their view.
 2. Given a user's household membership is removed while signed in on another client, when the revocation event arrives, then local cached data for that household is cleared from that client.
 
-**Source:** `apps/server/src/households/households.service.ts`, `apps/web/src/core/rxdb/household-cleanup.ts`, `apps/server/test/sync/sse-notify.spec.ts`
+**Source:** `apps/server/src/households/households.service.ts`, `apps/web/src/core/rxdb/household-cleanup.ts`
 
 ## GRO-FR-004: Cross-Household Access Isolation
 

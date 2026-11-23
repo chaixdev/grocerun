@@ -44,7 +44,7 @@ Canonical terminology for Grocerun domain concepts and SDDLC documentation. Tech
 
 **Store:** Physical grocery location belonging to a `Household`, owning its own `Section`s, `Item` catalog, and `List`s.
 
-**Tombstone Window:** Maximum offline retention interval (`15` days per `GRO-ADR-007` refinements) after which stale client checkpoints must rebase via full re-pull rather than relying on incremental tombstones.
+**Tombstone Window:** Maximum offline retention interval (`30` days in `apps/server/src/sync/sync-helpers.ts:4`; `GROCERUN-68` targeted `15` days) after which stale client checkpoints must rebase via full re-pull rather than relying on incremental tombstones.
 
 ## Documentation & Workflow Terms
 
