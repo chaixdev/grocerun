@@ -122,6 +122,6 @@ ID. Consider separate OAuth apps for staging eventually.
 
 ## Related
 
-- [DevOps Philosophy](./devops-philosophy.md)
-- [CI Workflow](../../.github/workflows/docker-build.yml)
-- [Deploy Script](../../scripts/deploy-staging.sh)
+- [Auth & Deployment Constraints](../docs/constraints/auth-and-deployment.md)
+- [CI Workflow](../.github/workflows/docker-build.yml)
+- [Deploy Script](../scripts/deploy-staging.sh)

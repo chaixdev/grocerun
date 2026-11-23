@@ -43,20 +43,20 @@ Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
 ## 📚 Documentation
 
 - **[User Guide](../../wiki/user-guide/README.md)**: App features and usage guide.
-- **[Architecture](../../wiki/architecture/README.md)**: System views and constraints.
-- **[Developer Workflow](../../wiki/development/agentic-workflow.md)**: AI-assisted development process.
+- **[Self-Hosting Guide](../../wiki/deployment/self-hosting.md)**: Docker & OIDC deployment guide.
+- **[Engineering Docs](../../docs/README.md)**: ADRs, constraints, requirements, technical design, and SDDLC workflow.
 
 ## 🛠️ Tech Stack
 
-- **Frontend**: Vite 6, React 19, TanStack Router, Tailwind CSS
-- **Backend**: NestJS 11 REST API
+- **Frontend**: Vite 6, React 19, TanStack Router, Tailwind CSS, RxDB 16 (Dexie)
+- **Backend**: NestJS 11 REST & sync API
 - **Database**: SQLite with Prisma 7
-- **Auth**: `oidc-spa` with Google-only OIDC
+- **Auth**: `oidc-spa` (Google or standard PKCE OIDC)
 
 ## 🤝 Contributing
 
-Contributions are welcome. Please check the [developer workflow](../../wiki/development/agentic-workflow.md)
-and [coding standards](../../wiki/rules/coding-standards.md) first.
+Contributions are welcome. Please read [`AGENTS.md`](../../AGENTS.md), the [SDDLC methodology](../../docs/methodology.md),
+and [coding standards](../../.opencode/skills/coding-standards/SKILL.md) first.
 
 ## 📄 License
 

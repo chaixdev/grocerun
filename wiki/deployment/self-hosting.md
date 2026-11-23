@@ -242,7 +242,7 @@ Note: `OIDC_CLIENT_SECRET` is only included in the browser config when the
 issuer is Google (`accounts.google.com`). Standard OIDC providers (Authentik,
 Keycloak, etc.) use PKCE without a client secret — no secret reaches the
 browser. This is an accepted trade-off for Google's non-standard token
-endpoint — see [Auth Conventions](../rules/auth.md) for details.
+endpoint — see [Auth & Deployment Constraints](../../docs/constraints/auth-and-deployment.md) for details.
 
 ## Troubleshooting
 

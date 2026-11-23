@@ -8,13 +8,10 @@ Grocerun documentation for app users.
 
 ## What belongs here
 
-- Feature descriptions that help users understand the app
+- End-user feature walkthroughs and usage instructions
 
 ## What does not belong here
 
-- Deployment and self-hosting instructions → `wiki/deployment/`
-- Architectural decisions → `wiki/adr/`
-- Developer workflow or coding rules → `wiki/development/`
-- Implementation plans → `planning/`
-
-**Last Updated:** June 24, 2026
+- Self-hosting and Docker instructions → [`wiki/deployment/`](../deployment/README.md)
+- Internal engineering truth (`adr/`, `constraints/`, `functional-requirements/`, `technical-design/`) → [`docs/`](../../docs/README.md)
+- Per-task specs and backlog → [`specs/`](../../specs/README.md)

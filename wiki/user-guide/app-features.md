@@ -5,8 +5,9 @@ completion. It is written for people using the app on their phone or desktop.
 
 ## Signing in
 
-Grocerun uses Google Sign-In. Tap the **Sign in with Google** button on the
-login page, pick your Google account, and you are in.
+Grocerun uses OIDC sign-in (Google by default, or any configured OIDC provider
+such as Authentik). Tap the sign-in button on the login page, authenticate with
+your provider, and you are in.
 
 The app keeps you signed in across visits. If you come back after closing the
 browser tab, you will be taken straight to your lists.
@@ -136,10 +137,16 @@ On phones, a bottom tab bar lets you switch between:
 
 On desktop, the same navigation appears as a collapsible sidebar.
 
+### Offline shopping
+
+Shopping-mode item edits (checking items off, adjusting quantities, adding or
+removing items) persist locally in your browser via IndexedDB even when store
+signal drops, and sync automatically once connectivity returns.
+
 ## Coming later
 
-Offline shopping (Phase 4), voice input, and smart recipe integration are
-planned but not yet available.
+Household activity notifications, voice input, and smart recipe integration are
+planned for future releases.
 
 ---
 

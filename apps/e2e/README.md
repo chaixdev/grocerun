@@ -1,6 +1,6 @@
 # E2E Testing (Playwright Critical Journeys)
 
-Per [ADR 008](../../wiki/adr/008-testing-strategy-revision.md), Playwright tests are limited to
+Per [GRO-ADR-008](../../docs/adr/gro-adr-008-testing-strategy-revision.md), Playwright tests are limited to
 **3–6 critical journey specs** that only a real browser can validate. All other coverage lives at
 lower layers (server integration, web component, unit).
 
