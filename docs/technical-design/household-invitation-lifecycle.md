@@ -56,10 +56,10 @@ REVOKED --> [*]
 
 ```plantuml
 @startuml
-participant \"Web client\" as Client
-participant \"InvitationsController\" as Ctrl
-participant \"InvitationsService\" as Service
-participant \"PostgreSQL\" as DB
+participant "Web client" as Client
+participant "InvitationsController" as Ctrl
+participant "InvitationsService" as Service
+participant "SQLite" as DB
 Client->Ctrl: POST /invitations { householdId }
 Ctrl->Service: createInvitation(userId, householdId)
 Service->DB: verify membership
@@ -83,10 +83,10 @@ Ctrl-->Client: 200 OK
 
 ```plantuml
 @startuml
-participant \"Web client\" as Client
-participant \"InvitationsController\" as Ctrl
-participant \"InvitationsService\" as Service
-participant \"PostgreSQL\" as DB
+participant "Web client" as Client
+participant "InvitationsController" as Ctrl
+participant "InvitationsService" as Service
+participant "SQLite" as DB
 Client->Ctrl: GET /invitations/:token/details
 Ctrl->Service: getInvitationDetails(token)
 Service->DB: findUnique(token) incl. household + owner + creator
@@ -112,11 +112,11 @@ Ctrl-->Client: 200 OK
 
 ```plantuml
 @startuml
-participant \"Web client\" as Client
-participant \"InvitationsController\" as Ctrl
-participant \"InvitationsService\" as Service
-participant \"PostgreSQL\" as DB
-participant \"SSE broadcast\" as SSE
+participant "Web client" as Client
+participant "InvitationsController" as Ctrl
+participant "InvitationsService" as Service
+participant "SQLite" as DB
+participant "SSE broadcast" as SSE
 Client->Ctrl: POST /invitations/join { token }
 Ctrl->Service: joinHousehold(userId, token)
 Service->DB: findUnique(token) incl. household
@@ -144,10 +144,10 @@ Ctrl-->Client: 200 OK
 
 ```plantuml
 @startuml
-participant \"Web client\" as Client
-participant \"InvitationsController\" as Ctrl
-participant \"InvitationsService\" as Service
-participant \"PostgreSQL\" as DB
+participant "Web client" as Client
+participant "InvitationsController" as Ctrl
+participant "InvitationsService" as Service
+participant "SQLite" as DB
 Client->Ctrl: PATCH /invitations/revoke { invitationId }
 Ctrl->Service: revokeInvitation(userId, invitationId)
 Service->DB: findUnique(id) incl. household.users
@@ -180,13 +180,13 @@ package "InvitationsService (apps/server/)" {
 [createInvitation() — token gen + create\ngetInvitationDetails() — lookup + lazy expiry\njoinHousehold() — tx join + mark COMPLETED\nrevokeInvitation() — membership guard + REVOKED] as Svc
 }
 package "Infrastructure" {
-[PostgreSQL via Prisma] as DB
+[SQLite via Prisma] as DB
 [SSE Gateway\nbyHousehold() → notify users] as SSE
 }
-Web --> Controller : HTTP + AuthGuard (JWT)
-Controller --> Service
-Service --> DB
-Service --> SSE
+Hooks --> Ctrl : HTTP + AuthGuard (JWT)
+Ctrl --> Svc
+Svc --> DB
+Svc --> SSE
 @enduml
 ```
 
@@ -194,7 +194,7 @@ Service --> SSE
 
 - **Controllers must not contain business logic**. They parse the HTTP request, delegate to the service, and return the response.
 - **Service methods throw HTTP exceptions** (`NotFoundException`, `BadRequestException`, `ForbiddenException`). Controllers let NestJS exception filters handle them — no try/catch wrapping.
-- **DTOs are Zod-validated** at the controller boundary via `ZodValidationPipe` (see [`dto-api-validation.md`](./dto-api-validation.md)). The shared schemas live in `apps/_shared/dtos/src/index.ts:133-149`.
+- **DTOs are Zod-validated** at the controller boundary via `ZodValidationPipe` (see [`dto-api-validation.md`](./dto-api-validation.md)). The shared schemas live in `apps/_shared/dtos/src/index.ts:140-156`.
 - **SSE notification** is emitted from the service layer after `joinHousehold` succeeds. The broadcast targets the `household` channel group because the membership change affects all users of that household.
 
 ## Key Types and Objects
@@ -232,7 +232,7 @@ model Invitation {
 **File**: `apps/server/prisma/schema.prisma:189-200`
 
 Key points:
-- `token` is `@unique` — prevents duplicate tokens from being created (collision-resistant via 8^32 space).
+- `token` is `@unique` — prevents duplicate tokens from being created (collision-resistant via `32^8` space).
 - `onDelete: Cascade` on the household relation — if a household is deleted from the database (hard delete), invitations go too. However, household is soft-deleted in practice, so this cascade never fires during normal operation.
 - No `deleted` field — see state model discussion above.
 
@@ -297,7 +297,7 @@ revokeInvitation(userId: string, invitationId: string): Promise<{ success: boole
 
 ### Prevention and mitigation
 
-- **Token collision surface**: With a 32-character alphabet and 8-character tokens, there are 32^8 ≈ 6.3 × 10^28 possible combinations. Collision probability is negligible for any realistic number of active invitations. The `@unique` constraint provides a last-line defence.
+- **Token collision surface**: With a 32-character alphabet and 8-character tokens, there are `32^8` (~1.1 × 10^12) possible combinations. Collision probability is negligible for any realistic number of active invitations. The `@unique` constraint provides a last-line defence.
 - **Lazy expiry**: No cron job needed. Expired invitations are cleaned up only when accessed. This means the database may contain stale `ACTIVE` records past their `expiresAt`, but they will never be accepted because the expiry check runs before any state transition.
 - **Status guard on both read and write**: Both `getInvitationDetails` and `joinHousehold` check `status !== 'ACTIVE'`. A `COMPLETED` or `REVOKED` invitation returns 400 even if it's not yet expired.
 
@@ -305,7 +305,7 @@ revokeInvitation(userId: string, invitationId: string): Promise<{ success: boole
 
 ### Test file
 
-`apps/server/test/auth/household-access.spec.ts` (not yet present — to be created).
+`apps/server/test/invitations/invitations.spec.ts` (not yet present — to be created; `apps/server/test/auth/household-access.spec.ts` already covers cross-household authorization).
 
 ### Scenario coverage needed
 
@@ -339,8 +339,8 @@ revokeInvitation(userId: string, invitationId: string): Promise<{ success: boole
 | [`soft-delete-cascade.md`](./soft-delete-cascade.md) | Household soft-delete mechanics — explains why invitation cleanup does not happen on delete |
 | [`dto-api-validation.md`](./dto-api-validation.md) | Zod validation pipeline used by all invitation DTOs |
 | [`rxdb-sync-protocol.md`](./rxdb-sync-protocol.md) | SSE broadcast mechanism triggered by `joinHousehold` |
-| `apps/_shared/dtos/src/index.ts` (lines 133-149) | Shared Zod schemas for invitation DTOs |
+| `apps/_shared/dtos/src/index.ts` (lines 140-156) | Shared Zod schemas for invitation DTOs |
 | `apps/server/prisma/schema.prisma` (lines 189-209) | Invitation model and InvitationStatus enum |
-| `apps/server/src/invitations/invitations.service.ts` | Full service implementation (179 lines) |
-| `apps/server/src/invitations/invitations.controller.ts` | Controller endpoints (43 lines) |
-| `apps/web/src/features/households/hooks/useInvitations.ts` | Frontend hooks wrapping each endpoint |
+| `apps/server/src/invitations/invitations.service.ts` | Full service implementation |
+| `apps/server/src/invitations/invitations.controller.ts` | Controller endpoints (40 lines) |
+| `apps/web/src/features/households/hooks/useInvitations.ts` (lines 72-132) | Frontend hooks wrapping each endpoint |

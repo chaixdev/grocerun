@@ -2,7 +2,7 @@
 
 ## Purpose
 
-All six domain models in Grocerun (User, Household, Store, Section, Item, List, ListItem)
+All six domain models in Grocerun (Household, Store, Section, Item, List, ListItem)
 use a **soft-delete** pattern: rows are never physically removed from the database. Instead,
 each row carries a `deleted` boolean and a `deletedAt` timestamp. This design preserves
 referential integrity across sync boundaries, avoids orphaned client-side documents, and
@@ -98,10 +98,10 @@ Called from `stores.service.ts:95` inside `prisma.$transaction`.
 
 ```plantuml
 @startuml
-participant \"stores.controller.ts\" as Ctrl
-participant \"stores.service.ts\" as Svc
-participant \"cascade-soft-delete.ts\" as Cascade
-participant \"Prisma → SQLite\" as DB
+participant "stores.controller.ts" as Ctrl
+participant "stores.service.ts" as Svc
+participant "cascade-soft-delete.ts" as Cascade
+participant "Prisma → SQLite" as DB
 Ctrl->Svc: DELETE /stores/:storeId
 Svc->Svc: verifyStoreAccess(storeId, userId)
 Svc->Cascade: cascadeSoftDeleteStore(tx, storeId, now)
@@ -133,10 +133,10 @@ the caller is the household owner and the sole member.
 
 ```plantuml
 @startuml
-participant \"households.controller.ts\" as Ctrl
-participant \"households.service.ts\" as Svc
-participant \"cascade-soft-delete.ts\" as Cascade
-participant \"Prisma → SQLite\" as DB
+participant "households.controller.ts" as Ctrl
+participant "households.service.ts" as Svc
+participant "cascade-soft-delete.ts" as Cascade
+participant "Prisma → SQLite" as DB
 Ctrl->Svc: DELETE /households/:householdId
 Svc->Svc: verify user is owner
 Svc->Svc: verify _count.users === 1
@@ -165,9 +165,9 @@ instead of creating a new row.
 
 ```plantuml
 @startuml
-participant \"Frontend\" as FE
-participant \"lists.service.ts\" as Svc
-participant \"Prisma → SQLite\" as DB
+participant "Frontend" as FE
+participant "lists.service.ts" as Svc
+participant "Prisma → SQLite" as DB
 FE->Svc: POST /lists/items/add { listId, name, sectionId, quantity, unit? }
 Note over Svc: Inside prisma.$transaction
 Svc->DB: findFirst(item) WHERE storeId, name, deleted=false
@@ -204,9 +204,9 @@ in-place.
 
 ```plantuml
 @startuml
-participant \"RxDB Client\" as Client
-participant \"sync/collections/\nitem-sync.ts / list-item-sync.ts\" as Sync
-participant \"Prisma → SQLite\" as DB
+participant "RxDB Client" as Client
+participant "sync/collections/\nitem-sync.ts / list-item-sync.ts" as Sync
+participant "Prisma → SQLite" as DB
 Client->Sync: push batch (create operation)
 Sync->DB: findFirst WHERE natural-key, deleted=true
 alt soft-deleted row found
@@ -223,26 +223,26 @@ Sync-->Client: { ... }
 
 ```plantuml
 @startuml
-package "REST Layer" {
+package "REST Layer" as REST {
 [stores.controller.ts\nDELETE /stores/:storeId] as StoreCtrl
 [households.controller.ts\nDELETE /households/:householdId] as HHCtrl
 [lists.controller.ts\nPOST /lists/items/add\nDELETE /lists/items/:id] as ListCtrl
 }
-package "Sync Layer" {
+package "Sync Layer" as Sync {
 [sync/collections/item-sync.ts\npush: restore soft-deleted Item] as ItemSync
 [sync/collections/list-item-sync.ts\npush: restore soft-deleted ListItem] as LI_Sync
 [sync/collections/*-pull.ts\nWHERE deleted=false] as Pull
 }
-package "Services" {
+package "Services" as Services {
 [stores.service.ts:89-102\ncalls cascadeSoftDeleteStore] as StoreSvc
 [households.service.ts:108-130\ncalls cascadeSoftDeleteHousehold] as HHSvc
 [lists.service.ts:44-444\nsoft-delete guards + restore-on-create] as ListSvc
 }
-package "Shared" {
+package "Shared" as Shared {
 [shared/cascade-soft-delete.ts\ncascadeSoftDeleteStore()\ncascadeSoftDeleteHousehold()] as Cascade
 [shared/access.service.ts\nverifyStoreAccess()] as Access
 }
-package "Prisma ORM → SQLite" {
+package "Prisma ORM → SQLite" as DB {
 [schema.prisma\n6 domain models with deleted/deletedAt\nInvitation: status lifecycle] as Schema
 }
 REST --> Services
@@ -299,8 +299,8 @@ once and passes it to ensure all rows in the cascade share the same timestamp.
 
 | Call site | File | Line | Context |
 |-----------|------|------|---------|
-| `cascadeSoftDeleteStore` | `stores.service.ts:95` | Inside `$transaction` after verifying store access | |
-| `cascadeSoftDeleteHousehold` | `households.service.ts:122` | Inside `$transaction` after owner + sole-member check | |
+| `cascadeSoftDeleteStore` | `stores.service.ts` | `95` | Inside `$transaction` after verifying store access |
+| `cascadeSoftDeleteHousehold` | `households.service.ts` | `122` | Inside `$transaction` after owner + sole-member check |
 
 ### Prisma models with soft-delete
 
@@ -308,12 +308,6 @@ All six domain models share the same two fields (shown here from
 `apps/server/prisma/schema.prisma`):
 
 ```prisma
-model User {
-  deleted     Boolean      @default(false)
-  deletedAt   DateTime?
-  // ...
-}
-
 model Household {
   deleted     Boolean      @default(false)
   deletedAt   DateTime?
@@ -431,8 +425,7 @@ npm test
 
 Tests use the shared test harness in `apps/server/test/helpers.ts`:
 
-- `createTestApp()` — boots NestJS with isolated test database (PostgreSQL in CI,
-  SQLite locally).
+- `createTestApp()` — boots NestJS with isolated SQLite test database.
 - `seedBaseFixtures()` — creates household `test-household-id` and default user.
 - `clearDomainData()` — wipes domain tables (ListItem → List → Item → Section → Store)
   in FK-safe order. Leaves User/Account/Session rows intact as stable fixtures.
@@ -448,10 +441,10 @@ domain data, and only in test setup — never in production code.
 - `apps/server/src/households/households.service.ts` — `deleteHousehold` call site
   (line 122).
 - `apps/server/src/lists/lists.service.ts` — Restore-on-create in `addItemToList`
-  (lines 176–233) and single-entity soft-delete (line 336).
-- `apps/server/src/sync/collections/item-sync.ts` — Sync restore-on-create (lines 111–118).
+  (lines 181–234) and single-entity soft-delete (line 336).
+- `apps/server/src/sync/collections/item-sync.ts` — Sync restore-on-create (lines 121–139).
 - `apps/server/src/sync/collections/list-item-sync.ts` — Sync restore-on-create
-  (lines 149–158).
+  (lines 148–166).
 - `apps/server/prisma/schema.prisma` — `deleted`/`deletedAt` on all 6 domain models
   and Invitation status lifecycle (lines 185–209).
 - `apps/server/prisma/migrations/20260323120224_add_soft_delete_columns/migration.sql` —
@@ -459,7 +452,7 @@ domain data, and only in test setup — never in production code.
 - `apps/server/test/smoke/soft-delete.spec.ts` — Smoke tests for cascade and restore
   behaviour.
 - `apps/server/test/helpers.ts` — `clearDomainData()` hard-delete helper for test
-  isolation (line 140).
+  isolation (lines 216–223).
 - [`docs/technical-design/shopping-list-state-machine.md`](./shopping-list-state-machine.md) —
   List lifecycle; soft-deleted lists with status `COMPLETED` are also filtered from
   queries by `status: { not: 'COMPLETED' }`.

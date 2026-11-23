@@ -29,10 +29,10 @@ The protocol prioritizes convergence over avoiding a redundant pull. A client th
 
 ```plantuml
 @startuml
-participant \""Web client"\" as C
-participant \""Auth guard"\" as A
-participant \""Sync controller"\" as S
-participant \""SSE broadcast service"\" as B
+participant "Web client" as C
+participant "Auth guard" as A
+participant "Sync controller" as S
+participant "SSE broadcast service" as B
 C->A: "GET /sync/stream?token=JWT"
 A->S: "authenticated userId"
 S->C: "RESYNC event"

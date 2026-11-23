@@ -40,7 +40,7 @@ and the mechanisms that keep local data consistent despite intermittent connecti
 - **RxDB internals**: How `replicateRxCollection()` manages checkpoints, conflict
   tombstones, or retry backoff — see [RxDB Replication docs](https://rxdb.info/replication.html).
 - **Schema or migration details**: RxJsonSchema definitions live in
-  `apps/web/src/core/rxdb/schema.ts`. All six collections are at schema version 0.
+  `apps/web/src/core/rxdb/schema.ts` (`list` is at schema version `1` with migration in `database.ts:231-237`; the remaining 5 collections are at schema version `0`).
 - **Multi-tab coordination**: Each browser tab maintains its own RxDB instance. There is
   no `BroadcastChannel` or `SharedWorker` coordination between tabs.
 - **Service Worker / Cache API**: Offline support is IndexedDB-only via Dexie. No
@@ -135,11 +135,11 @@ Key transitions:
 
 ```plantuml
 @startuml
-participant \"User\" as User
-participant \"useRxMutation (useToggleItem)\" as Hook
-participant \"RxDB (grocerun-{accountKey}-v9)\" as RxDB
-participant \"Dexie / IndexedDB\" as Dexie
-participant \"RxDB Replication Plugin\" as Repl
+participant "User" as User
+participant "useRxMutation (useToggleItem)" as Hook
+participant "RxDB (grocerun-{accountKey}-v9)" as RxDB
+participant "Dexie / IndexedDB" as Dexie
+participant "RxDB Replication Plugin" as Repl
 User->Hook: toggle item (check/uncheck)
 Hook->RxDB: getRxDb()
 RxDB-->Hook: db instance
@@ -157,7 +157,7 @@ Repl->Dexie: read pending push rows
 Repl->Repl: queue push batch (max 50 rows)
 alt connectivity available
 Repl->Server: POST /api/v1/sync/listItem/push
-Server-->Repl: 200 { conflicts: [...] }
+Server-->Repl: 200 SyncDocument[] (conflicts)
 Repl->RxDB: reconcile conflicts locally
 else no connectivity
 Repl->Repl: push fails (network error)
@@ -169,17 +169,17 @@ end
 
 **Files**:
 - `apps/web/src/core/lib/useRxMutation.ts` — The generic mutation hook (119 lines)
-- `apps/web/src/features/lists/hooks/useLists.ts:34-77` — `useToggleItem`, `useUpdateItemQuantity`, `useRemoveItem`
-- `apps/web/src/core/rxdb/database.ts:375-469` — Push handler registration and implementation
+- `apps/web/src/features/lists/hooks/useLists.ts:56-99` — `useToggleItem`, `useUpdateItemQuantity`, `useRemoveItem`
+- `apps/web/src/core/rxdb/database.ts:422-575` — Push handler registration and implementation
 
 ### Connectivity loss detection and recovery
 
 ```plantuml
 @startuml
-participant \"EventSource (/api/v1/sync/stream)\" as SSE
-participant \"RxDB Client\" as RxDB
-participant \"Periodic Resync (5 s fallback)\" as Timer
-participant \"React Hooks\" as Hooks
+participant "EventSource (/api/v1/sync/stream)" as SSE
+participant "RxDB Client" as RxDB
+participant "Periodic Resync (5 s fallback)" as Timer
+participant "React Hooks" as Hooks
 Note over SSE: Normal operation
 SSE-->RxDB: onopen → connectivity healthy
 RxDB->Timer: stopPeriodicResync()
@@ -210,16 +210,16 @@ RxDB->RxDB: push handler sends queued batch
 ```
 
 **Files**:
-- `apps/web/src/core/rxdb/database.ts:523-581` — `openSharedSyncStream()`
-- `apps/web/src/core/rxdb/database.ts:511-521` — `startPeriodicResync()` / `stopPeriodicResync()`
-- `apps/web/src/core/rxdb/database.ts:504-509` — `resyncAll()`
+- `apps/web/src/core/rxdb/database.ts:704-780` — `openSharedSyncStream()`
+- `apps/web/src/core/rxdb/database.ts:647-660` — `startPeriodicResync()` / `stopPeriodicResync()`
+- `apps/web/src/core/rxdb/database.ts:635-645` — `resyncAll()`
 
 ### Visibility-change resync
 
 ```plantuml
 @startuml
-participant \"Browser Tab\" as Browser
-participant \"RxDB Client\" as RxDB
+participant "Browser Tab" as Browser
+participant "RxDB Client" as RxDB
 Browser->Browser: visibilitychange → 'hidden'
 Note over RxDB: SSE may be throttled while hidden
 Browser->Browser: visibilitychange → 'visible'
@@ -232,15 +232,15 @@ Note over RxDB: Pull handlers fetch latest data from server.\nCompensates for mi
 @enduml
 ```
 
-**File**: `apps/web/src/core/rxdb/database.ts:487-497`
+**File**: `apps/web/src/core/rxdb/database.ts:605-630`
 
 ### Aggressive token refresh on 401
 
 ```plantuml
 @startuml
-participant \"RxDB Client\" as RxDB
-participant \"Auth (oidc-spa / session)\" as Auth
-participant \"NestJS Server\" as Server
+participant "RxDB Client" as RxDB
+participant "Auth (oidc-spa / session)" as Auth
+participant "NestJS Server" as Server
 RxDB->Server: GET /sync/:collection/pull (Bearer token)
 Server-->RxDB: 401 Unauthorized
 RxDB->RxDB: emitDiagnostic({ type: 'auth', hasToken, ... })
@@ -266,11 +266,11 @@ end
 
 ```plantuml
 @startuml
-participant \"resetRxDb() call\" as Trigger
-participant \"RxDB Client\" as RxDB
-participant \"EventSource\" as SSE
-participant \"Periodic Resync\" as Timer
-participant \"Dexie / IndexedDB\" as Dexie
+participant "resetRxDb() call" as Trigger
+participant "RxDB Client" as RxDB
+participant "EventSource" as SSE
+participant "Periodic Resync" as Timer
+participant "Dexie / IndexedDB" as Dexie
 Trigger->SSE: close()
 Trigger->Timer: stopPeriodicResync()
 Trigger->RxDB: clear sharedPullStreams Set
@@ -282,15 +282,15 @@ Note over RxDB: Next getRxDb() call re-initialises from scratch
 @enduml
 ```
 
-**File**: `apps/web/src/core/rxdb/database.ts:148-166`
+**File**: `apps/web/src/core/rxdb/database.ts:192-210`
 
 ### Household subtree removal (local cascade)
 
 ```plantuml
 @startuml
-participant \"EventSource\" as SSE
-participant \"RxDB Client\" as RxDB
-participant \"Dexie / IndexedDB\" as Dexie
+participant "EventSource" as SSE
+participant "RxDB Client" as RxDB
+participant "Dexie / IndexedDB" as Dexie
 SSE->RxDB: event: HOUSEHOLD_REMOVED\n{ householdId }
 RxDB->RxDB: removeHouseholdSubtreeFromLocalDb(householdId)
 RxDB->Dexie: find stores WHERE householdId = $id
@@ -303,13 +303,13 @@ Dexie-->RxDB: listItems[]
 Note over RxDB: Cascade delete via Promise.allSettled
 par listItems
 RxDB->Dexie: remove() each non-deleted listItem
-and lists
+else lists
 RxDB->Dexie: remove() each non-deleted list
-and items
+else items
 RxDB->Dexie: remove() each non-deleted item
-and sections
+else sections
 RxDB->Dexie: remove() each non-deleted section
-and stores
+else stores
 RxDB->Dexie: remove() each non-deleted store
 end
 end
@@ -318,7 +318,7 @@ Note over RxDB: Idempotent — re-running clears any leftovers\nfrom partial fai
 @enduml
 ```
 
-**File**: `apps/web/src/core/rxdb/database.ts:583-629`
+**File**: `apps/web/src/core/rxdb/database.ts:805-862`
 
 ## Layer Boundaries
 
@@ -371,16 +371,16 @@ Timer --> Resync
 Visibility --> Resync
 Reset --> Dexie
 Cascade --> Dexie
-PullHandlers --> Auth
-PushHandlers --> Auth
-SSE --> Auth
+PullHandlers --> Tokens
+PushHandlers --> Tokens
+SSE --> Tokens
 PullHandlers --> EventBus
 PushHandlers --> EventBus
 SSE --> EventBus
 Resync --> EventBus
-PullHandlers -- HTTPS --> SyncEP
-PushHandlers -- HTTPS --> SyncEP
-SSE -- text/event-stream --> SSEStream
+PullHandlers --> SyncEP : HTTPS
+PushHandlers --> SyncEP : HTTPS
+SSE --> SSEStream : text/event-stream
 @enduml
 ```
 
@@ -446,7 +446,7 @@ let sharedSyncStreamOpened = false                             // SSE connection
 let periodicResyncTimer: ReturnType<typeof setInterval> | null  // polling timer handle
 let visibilityListenerAdded = false                            // one-time listener guard
 let sharedSyncEventSource: EventSource | null                 // current SSE connection
-const sharedPullStreams = new Set<Subject<RxReplicationPullStreamItem<any, any>>>()
+const sharedPullStreams = new Map<SyncCollectionName, RegisteredPullStream>()
 ```
 
 ### `useRxMutation` config (`apps/web/src/core/lib/useRxMutation.ts`)
@@ -505,9 +505,9 @@ Closed --> [*]
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| User mutates while offline | No detection at write time | Optimistic write succeeds locally. Push fails with network error → RxDB retries after `retryTime: 10_000` ms. | `database.ts:375`, `useRxMutation.ts` |
-| Push rejected by server (validation) | Server returns 4xx (non-401) | Push handler throws. RxDB retries after `retryTime`. If persistent, RxDB flags the document as conflicting. | `database.ts:455-458` |
-| Push succeeds with conflicts | Server returns conflict documents | RxDB stores conflict tombstones locally. Next pull fetches server-authoritative version. | `database.ts:461-463` |
+| User mutates while offline | No detection at write time | Optimistic write succeeds locally. Push fails with network error → RxDB retries after `retryTime: 10_000` ms. | `database.ts:422`, `useRxMutation.ts` |
+| Push rejected by server (validation) | Server returns 4xx (non-401) | Push handler throws. RxDB retries after `retryTime`. If persistent, RxDB flags the document as conflicting. | `database.ts:520-530` |
+| Push succeeds with conflicts | Server returns conflict documents | RxDB stores conflict tombstones locally. Next pull fetches server-authoritative version. | `database.ts:535-545` |
 | Document not found locally | `findOne(docId).exec()` returns null | `useRxMutation` throws `"${collection} doc not found"`. UI shows error toast. | `useRxMutation.ts:72-74` |
 | Write to server-authoritative collection | Not possible — no `useRxMutation` config for those collections | UI only exposes REST-based mutations for section/list/store/household. Local mutations are structurally impossible. | `useRxMutation.ts:18` |
 
@@ -515,38 +515,38 @@ Closed --> [*]
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| SSE connection drops silently | `EventSource.onerror` fires | Closes EventSource. Starts periodic resync (5 s). Schedules reconnect in 5 s. | `database.ts:565-580` |
-| SSE never connects (first load offline) | EventSource `onerror` on initial connection | No periodic resync started (relies on `startPeriodicResync` after `initDatabase`). Timer runs at 5 s regardless. | `database.ts:216`, `database.ts:565-580` |
-| Browser tab hidden → SSE throttled | Browser throttles EventSource while tab is backgrounded | `visibilitychange` → `visible` triggers `resyncAll()` on all collections, compensating for missed events. | `database.ts:487-497` |
-| SSE heartbeat missing | No client-side detection | EventSource stays open. No keepalive timeout on the client. Heartbeat is purely server-side (25 s interval). | `sync.controller.ts:60-68` |
+| SSE connection drops silently | `EventSource.onerror` fires | Closes EventSource. Starts periodic resync (5 s). Schedules reconnect in 5 s. | `database.ts:728-760` |
+| SSE never connects (first load offline) | EventSource `onerror` on initial connection | No periodic resync started (relies on `startPeriodicResync` after `initDatabase`). Timer runs at 5 s regardless. | `database.ts:267`, `database.ts:728-760` |
+| Browser tab hidden → SSE throttled | Browser throttles EventSource while tab is backgrounded | `visibilitychange` → `visible` triggers `resyncAll()` on all collections, compensating for missed events. | `database.ts:605-630` |
+| SSE heartbeat missing (>20s) | Client 20s watchdog timer (`database.ts:718-752`) | Watchdog detects missing `event: HEARTBEAT` (sent every 15s by server `sync.controller.ts:132-134`), closes EventSource, starts periodic resync, and reconnects after 5s. | `sync.controller.ts:132-134`, `database.ts:718-752` |
 | `navigator.onLine` false but SSE open | No detection — SSE is the source of truth | No action. SSE `onerror` will fire if actual connectivity is lost. | No `navigator.onLine` usage in sync code |
-| SSE reconnects with expired token | SSE endpoint returns error → EventSource closes | Auto-reconnect fires again after 5 s. New connection attempt uses `getAccessToken()` which may return a fresh token. | `database.ts:524` |
+| SSE reconnects with expired token | SSE endpoint returns error → EventSource closes | Auto-reconnect fires again after 5 s. New connection attempt uses `getAccessToken()` which may return a fresh token. | `database.ts:705` |
 
 ### Periodic resync failures
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| Network unavailable during resync | `pull.handler` fetch fails | Throws to RxDB. RxDB retries after `retryTime`. No cascading effect — other pull handlers run independently. | `database.ts:412-416` |
-| Periodic resync continues while SSE is open | `startPeriodicResync()` guard prevents this | `stopPeriodicResync()` is called in SSE `onopen`. Duplicate calls to `startPeriodicResync()` are no-ops. | `database.ts:512`, `database.ts:562` |
-| `setInterval` battery concern on mobile | Known design trade-off | 5-second polling can impact battery on mobile when SSE is down. Mitigated by SSE being the primary mechanism — polling only runs during SSE gaps. | `database.ts:511-521` |
+| Network unavailable during resync | `pull.handler` fetch fails | Throws to RxDB. RxDB retries after `retryTime`. No cascading effect — other pull handlers run independently. | `database.ts:460-470` |
+| Periodic resync continues while SSE is open | `startPeriodicResync()` guard prevents this | `stopPeriodicResync()` is called in SSE `onopen`. Duplicate calls to `startPeriodicResync()` are no-ops. | `database.ts:648`, `database.ts:720` |
+| `setInterval` battery concern on mobile | Known design trade-off | 5-second polling can impact battery on mobile when SSE is down. Mitigated by SSE being the primary mechanism — polling only runs during SSE gaps. | `database.ts:647-660` |
 
 ### Auth token failures during offline periods
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
 | Token expires while offline | Detected on first push/pull after reconnect | 401 handler attempts one `refreshAccessToken()`. If refresh succeeds, retry succeeds. If refresh fails, `invalidateSession()` runs — user must re-authenticate. | `database.ts`, `session.ts` |
-| Token refresh also fails | `refreshAndGetToken()` returns null | Push/pull handler throws. RxDB retries after `retryTime`. In the worst case, the user sees stale data until they re-authenticate. | `database.ts:54-63` |
-| SSE token param expired | SSE endpoint closes connection | EventSource auto-reconnects. New connection includes token from `getAccessToken()`. | `database.ts:524` |
+| Token refresh also fails | `refreshAccessToken()` returns null | Push/pull handler invalidates session and throws. RxDB retries after `retryTime`. In the worst case, the user sees stale data until re-authenticating. | `database.ts:51-77` |
+| SSE token param expired | SSE endpoint closes connection | EventSource auto-reconnects. New connection includes token from `getAccessToken()`. | `database.ts:705` |
 
 ### Data integrity failures during offline periods
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| Partial household subtree removal | `Promise.allSettled` partial failure | Failures logged to console. Remaining documents are not deleted. Function is idempotent — re-running clears leftovers. | `database.ts:604-618` |
+| Partial household subtree removal | `Promise.allSettled` partial failure | Failures logged to console. Remaining documents are not deleted. Function is idempotent — re-running clears leftovers. | `database.ts:825-845` |
 | Conflicting writes in two tabs while offline | Server-side detection on first push | First tab to push wins (`assumedMasterState.updatedAt` matches). Second tab receives conflict tombstones and re-pulls. | `item-sync.ts:90-110`, `list-item-sync.ts:120-140` |
-| Push batch exceeds server capacity | Server returns 413 or timeout | RxDB retries entire batch. No batch splitting — batch size is 50 by default. | `database.ts:427` |
+| Push batch exceeds server capacity | Server returns 413 or timeout | RxDB retries entire batch. No batch splitting — batch size is 50 by default. | `database.ts:482` |
 | IndexedDB quota exceeded | `Dexie` / browser throws `QuotaExceededError` | Write fails. RxDB error surfaces. The mutation is lost. No graceful degradation — this is an extreme edge case for document data. | No explicit handling |
-| `resetRxDb()` called while writes are queued | Caller explicitly invokes `resetRxDb()` | Pending writes in IndexedDB are deleted. No flush attempt. Callers should only call `resetRxDb()` on logout or explicit user action. | `database.ts:148-166` |
+| `resetRxDb()` called while writes are queued | Caller explicitly invokes `resetRxDb()` | Pending writes in IndexedDB are deleted. No flush attempt. Callers should only call `resetRxDb()` on logout or explicit user action. | `database.ts:192-210` |
 
 ## Tests and Verification Hooks
 
@@ -584,8 +584,8 @@ npx vitest run apps/web/src/core/rxdb/__tests__/
 # Server sync tests
 npx vitest run apps/server/test/sync/
 
-# E2E sync tests (requires `npm run dev`)
-npx playwright test apps/e2e/tests/sync-*.spec.ts
+# E2E critical journeys (requires `npm run dev`)
+npm run e2e:run -w e2e -- list-journey.spec.ts shopping-journey.spec.ts account-switch.spec.ts
 ```
 
 ### Verification hooks
@@ -596,17 +596,10 @@ Key debug and observability points:
    Subscribes to `onDiagnostic()` and displays the event stream in real time.
    File: `apps/web/src/core/diagnostics/event-bus.ts`.
 
-2. **Console logging**: Pull/push handlers log request URLs and abbreviated payloads at
-   `debug` level. Set `localStorage.debug = 'grocerun:rxdb:*'` to enable.
-
-3. **Periodic resync handle**: The `setInterval` handle is stored on
-   `window.__grocerun_resync_timer` for manual inspection in devtools
-   (database.ts:513 sets this in `startPeriodicResync`).
-
-4. **Test mode bypass**: Setting `sessionStorage.__grocerun_test_token__` before page load
+2. **Test mode bypass**: Setting `sessionStorage.__grocerun_test_token__` before page load
    bypasses real auth token resolution — useful for local manual testing and E2E tests.
 
-5. **SSE event trace**: All SSE events are logged via `emitDiagnostic` at the point of
+3. **SSE event trace**: All SSE events are logged via `emitDiagnostic` at the point of
    reception. The `resync` diagnostic includes the source (`'sse'`, `'visibility'`,
    `'periodic'`, `'manual'`).
 

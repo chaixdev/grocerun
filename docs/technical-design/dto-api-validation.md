@@ -15,7 +15,7 @@ This design ensures that:
 
 ### In Scope
 
-- All 20 request-body DTOs across 7 domains (Lists, Sections, Stores, Households, Invitations, Items, Users).
+- All 25 shared Zod schemas (22 REST request/query/param DTOs + 3 sync schemas) across Lists, Sections, Stores, Households, Invitations, Items, Users, and Sync.
 - Query-parameter validation for `SearchItemsDto` and `GetTopItemsDto`.
 - The shared schema definition pattern (`z.object` → `z.infer`).
 - The server-side `createZodDto(Schema)` wrapper for NestJS integration.
@@ -76,7 +76,7 @@ Every shared schema uses one of three structural patterns:
 Endpoints like `PATCH /sections/:id` receive the resource ID via `@Param('id')`, not the request body. The shared schema includes `id` for type completeness, but the server DTO **omits** it:
 
 ```typescript
-// apps/_shared/dtos/src/index.ts:82-87
+// apps/_shared/dtos/src/index.ts:83-86
 export const UpdateSectionSchema = z.object({
   id: z.string().min(1, "ID is required"),
   name: z.string().min(1, "Name is required"),
@@ -113,11 +113,11 @@ The following sequence shows a complete request from HTTP arrival to service inv
 
 ```plantuml
 @startuml
-participant \"Client\" as C
-participant \"NestJS HTTP Server\" as N
-participant \"ZodValidationPipe\" as P
-participant \"Controller\" as Ctrl
-participant \"Service\" as S
+participant "Client" as C
+participant "NestJS HTTP Server" as N
+participant "ZodValidationPipe" as P
+participant "Controller" as Ctrl
+participant "Service" as S
 C->N: POST /lists\nContent-Type: application/json\n{"storeId": "s1", "name": "Weekly"}
 N->P: Route matched, body extracted
 P->P: ZodValidationPipe.parse(body)\nCreateListSchema.parse(body)
@@ -184,7 +184,7 @@ G --> I
 
 ### Shared Schemas (`apps/_shared/dtos/src/index.ts`)
 
-All 20 schemas are exported from a single barrel file. Each schema is a `z.ZodObject` and its inferred type is a named export:
+All 25 shared schemas are exported from a single barrel file (`apps/_shared/dtos/src/index.ts`). Each schema is a `z.ZodObject` (or sync schema) and its inferred type is a named export:
 
 ```typescript
 // apps/_shared/dtos/src/index.ts:3-8
@@ -208,13 +208,13 @@ Each domain folder in `apps/server/src/` has a `dto/` subdirectory with classes 
 | `lists/dto/manage-items.dto.ts` | `ToggleItemDto`, `UpdateQuantityDto`, `RemoveItemDto`, `ListIdDto` | — |
 | `sections/dto/section.dto.ts` | `CreateSectionDto`, `UpdateSectionDto`, `ReorderSectionsDto` | `UpdateSectionDto.omit({ id: true })`, `ReorderSectionsDto.omit({ storeId: true })` |
 | `stores/dto/store.dto.ts` | `CreateStoreDto`, `UpdateStoreDto` | — |
-| `households/dto/household.dto.ts` | `CreateHouseholdDto`, `UpdateHouseholdDto` | — |
+| `households/dto/household.dto.ts` | `CreateHouseholdDto`, `UpdateHouseholdDto`, `RemoveMemberParamsDto` | — |
 | `invitations/dto/invitation.dto.ts` | `CreateInvitationDto`, `JoinHouseholdDto`, `RevokeInvitationDto` | — |
 | `items/dto/update-item.dto.ts` | `UpdateItemDto` | `.omit({ itemId: true })` |
 | `items/dto/query-items.dto.ts` | `SearchItemsDto`, `GetTopItemsDto` | — |
 | `users/dto/user.dto.ts` | `UpdateProfileDto` | — |
 
-### Global Pipe (`apps/server/src/main.ts:40`)
+### Global Pipe (`apps/server/src/main.ts:35`)
 
 ```typescript
 app.useGlobalPipes(new ZodValidationPipe());
@@ -274,7 +274,7 @@ These types are used for:
 
 **Effect**: The `ZodValidationPipe` (via nestjs-zod) **strips** unknown properties by default. If `forbidNonWhitelisted` behavior is needed, a custom pipe with Zod's `.strip()` / `.passthrough()` options would be required.
 
-**Note**: Unlike the legacy `class-validator` approach (documented in `apps/server/VALIDATION-TEST.md`), Zod schemas **strip unknown keys by default**. To reject unknown properties, the schema must use `.strict()`.
+**Note**: Zod schemas **strip unknown keys by default**. To reject unknown properties, a schema must explicitly call `.strict()`.
 
 ### 4. Empty Array
 
@@ -322,15 +322,13 @@ These types are used for:
 
 ## Tests and Verification Hooks
 
-### Validation Test Matrix (`apps/server/VALIDATION-TEST.md`)
-
-A living document tracks per-endpoint validation coverage:
+### Core DTO Validation Matrix (`apps/_shared/dtos/src/index.ts`)
 
 | Domain | DTO | Required Fields | Optional Fields | Type Checks |
 |--------|-----|----------------|-----------------|-------------|
 | Lists | CreateListDto | `storeId` | `name` | string |
 | Lists | AddItemDto | `listId`, `name` | `sectionId`, `quantity` (≥0.1), `unit` | string + number |
-| Lists | ToggleItemDto | `itemId`, `isChecked` | `purchasedQuantity` (≥0) | boolean + number |
+| Lists | ToggleItemDto | `listItemId`, `isChecked` | `purchasedQuantity` (≥0) | boolean + number |
 | Lists | UpdateQuantityDto | `listItemId`, `quantity` (≥0.1) | `unit` | string + number |
 | Sections | CreateSectionDto | `name`, `storeId` | `order` | string + number |
 | Sections | ReorderSectionsDto | `orderedIds` (non-empty) | — | array of strings |
@@ -339,24 +337,12 @@ A living document tracks per-endpoint validation coverage:
 | Items | GetTopItemsDto | `storeId` | `limit` (1-20, default 5), `threshold` (≥0, default 1) | string + number |
 | Items | UpdateItemDto | `name` | `sectionId`, `defaultUnit` | string |
 
-### Manual Verification
-
-The `VALIDATION-TEST.md` document includes curl commands for testing:
-
-```bash
-# Test: missing required field
-curl -X POST http://localhost:3001/stores \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $TOKEN" \
-  -d '{"location": "Downtown"}'
-# Expected: 400 — "name should not be empty", "householdId should not be empty"
-```
-
 ### Automated Test Hooks
 
-- **Unit tests** for shared schemas: Each Zod schema can be tested with valid and invalid fixtures in `apps/_shared/dtos/src/index.test.ts`.
-- **E2E tests** (`apps/e2e/`): Playwright journeys exercise the full request/response cycle and verify 400 responses for invalid payloads.
-- **TypeScript compilation**: The inferred types (`z.infer`) are checked at compile time. A schema change that breaks a consumer (server or web) is caught by `tsc`.
+- **Unit tests** for shared schemas: Each Zod schema is tested with valid and invalid fixtures in `apps/_shared/dtos/src/index.test.ts` (52 tests).
+- **Server integration tests** (`apps/server/test/`): Supertest + NestJS `createTestApp()` verify 400 validation responses through the global `ZodValidationPipe`.
+- **E2E tests** (`apps/e2e/`): Critical browser journeys cover end-to-end form and API contracts.
+- **TypeScript compilation**: Inferred types (`z.infer`) are checked at compile time (`npm run typecheck`).
 - **Validation rule** ([`rest-api-dtos.md`](../../.opencode/skills/coding-standards/rest-api-dtos.md) `API-01`/`API-03`): All API boundaries validate via shared Zod DTOs.
 
 ### Verification Hook Checklist
@@ -367,14 +353,14 @@ When adding a new endpoint:
 2. Create the server DTO class with `createZodDto(Schema)` in the appropriate `apps/server/src/<domain>/dto/` file.
 3. If the schema includes a path-param field, apply `.omit({ field: true })` in the server DTO.
 4. Decorate the controller parameter with `@Body()` or `@Query()` using the DTO class.
-5. Add a row to the validation matrix in `apps/server/VALIDATION-TEST.md`.
-6. Add a test case to `apps/e2e/` that sends an invalid payload and asserts the 400 response format.
+5. Cover Zod validation paths in `apps/_shared/dtos/src/index.test.ts` and integration tests (`apps/server/test/`).
+6. Add an invalid-payload assertion in `apps/e2e/` only when a full browser journey justifies it (`GRO-ADR-008`).
 
 ## Related Docs
 
 | Document | Location | Relevance |
 |----------|----------|-----------|
-| Shared DTO schemas | `apps/_shared/dtos/src/index.ts` | All 20 Zod schemas and inferred types |
+| Shared DTO schemas | `apps/_shared/dtos/src/index.ts` | All 25 Zod schemas and inferred types |
 | Coding standards (`API-01`–`API-03`) | [`rest-api-dtos.md`](../../.opencode/skills/coding-standards/rest-api-dtos.md) | All API boundaries have Zod validation |
 | NestJS `main.ts` global pipe | `apps/server/src/main.ts:35` | `app.useGlobalPipes(new ZodValidationPipe())` |
 | Lists controller (usage example) | `apps/server/src/lists/lists.controller.ts` | `@Body() dto: CreateListDto` pattern |

@@ -2,17 +2,17 @@
 
 ## Purpose
 
-Grocerun authenticates users via Google OIDC using `oidc-spa`. After the initial
-login, every subsequent page load triggers a session restoration attempt — a full-page
-redirect through Google's `prompt=none` flow in a hidden iframe that restores the
-OIDC session without user interaction. On mobile devices, this redirect can fail
-silently (network conditions, third-party cookie restrictions, or interrupted
-redirect cycles).
+Grocerun authenticates users via OIDC using `oidc-spa` (`resolveOidcConfig()` in
+`apps/web/src/core/auth/oidc-config.ts`, supporting Google as default and standard
+PKCE OIDC providers such as Authentik). After the initial login, every subsequent
+page load triggers a session restoration attempt (`sessionRestorationMethod: "full page redirect"`).
+On mobile devices, this redirect can fail silently (network conditions, third-party
+cookie restrictions, or interrupted redirect cycles).
 
 The token cache fallback fills the gap between a failed session restoration and the
-next successful retry. It persists the current access token (a Google ID token used
-as a Bearer token) to `localStorage` so that API requests can proceed with the cached
-token while `oidc-spa` continues retrying session restoration in the background.
+next successful retry. It persists the current Bearer token to `localStorage` so that
+API requests can proceed with the cached token while `oidc-spa` continues retrying
+session restoration in the background.
 
 This document describes the three-tier auth model — live OIDC session, cached token
 fallback, and the logout guard — and the timing rules that prevent race conditions
@@ -22,8 +22,7 @@ between login, logout, and token refresh.
 
 ### In scope
 
-- The `bootstrapOidc` configuration: Google OIDC issuer, `sessionRestorationMethod:
-  "full page redirect"`, `__unsafe_useIdTokenAsAccessToken: true`.
+- The `resolveOidcConfig()` + `bootstrapOidc()` configuration (`apps/web/src/core/auth/oidc-config.ts:42-74`, `__root.tsx:33-60`): `sessionRestorationMethod: "full page redirect"`, with `__unsafe_clientSecret` / `__unsafe_useIdTokenAsAccessToken` enabled only when `isGoogleIssuer(issuerUri)` is true.
 - The `OidcInitializationGate` and test-mode mock OIDC bootstrap.
 - The `@/core/auth` facade (`index.ts`): `useAuth()` (`use-auth.ts`) as the sole
   React consumer of `useOidc()`, and `session.ts` as the imperative API wrapping
@@ -60,8 +59,7 @@ state "Logout Block" as LOGOUT
 [*] --> UNINIT : page load
 UNINIT --> BOOT : bootstrapOidc()
 BOOT --> LIVE : OIDC session restored\n(full-page redirect succeeded)
-BOOT --> CACHED : OIDC restoration failed\n& fallback flag consumed\n& cached token exists
-BOOT --> BOOT : fallback retry\n(shouldRetry = true)
+BOOT --> CACHED : OIDC restoration failed\n& valid cached token exists
 LIVE --> LIVE : getAccessToken()\n→ writeCachedAuth()
 LIVE --> LOGOUT : logout()
 LIVE --> CACHED : page reload + OIDC\nrestoration failed +\ncached token available
@@ -102,11 +100,11 @@ LOGOUT --> LOGOUT : writeCachedAuth() blocked\n(hasRecentLogoutInProgress)
 
 ```plantuml
 @startuml
-participant \"Page Load\" as Page
-participant \"__root.tsx\" as Root
-participant \"oidc-spa\" as OIDC
-participant \"token-cache.ts\" as Cache
-participant \"Google OIDC\" as Google
+participant "Page Load" as Page
+participant "__root.tsx" as Root
+participant "oidc-spa" as OIDC
+participant "token-cache.ts" as Cache
+participant "Google OIDC" as Google
 Page->Root: window loads
 Root->Root: bootstrapOidc({\n  sessionRestorationMethod: "full page redirect",\n  implementation: "real"\n})
 alt Test mode detected
@@ -143,10 +141,10 @@ end
 
 ```plantuml
 @startuml
-participant \"Any consumer\n(React hook / sync handler)\" as Consumer
-participant \"session.ts\" as Session
-participant \"oidc-spa\" as OIDC
-participant \"token-cache.ts\" as Cache
+participant "Any consumer\n(React hook / sync handler)" as Consumer
+participant "session.ts" as Session
+participant "oidc-spa" as OIDC
+participant "token-cache.ts" as Cache
 Consumer->Session: getAccessToken()
 Session->OIDC: await getOidc()
 alt oidc.isUserLoggedIn
@@ -167,10 +165,10 @@ end
 
 ```plantuml
 @startuml
-participant \"Sync handler / API client\" as Consumer
-participant \"session.ts\" as Session
-participant \"oidc-spa\" as OIDC
-participant \"token-cache.ts\" as Cache
+participant "Sync handler / API client" as Consumer
+participant "session.ts" as Session
+participant "oidc-spa" as OIDC
+participant "token-cache.ts" as Cache
 Consumer->Session: refreshAccessToken()
 Session->OIDC: await getOidc()
 alt oidc.isUserLoggedIn
@@ -189,11 +187,11 @@ end
 
 ```plantuml
 @startuml
-participant \"UI / useAuth().logout\" as Consumer
-participant \"session.ts\" as Session
-participant \"token-cache.ts\" as Cache
-participant \"oidc-spa\" as OIDC
-participant \"Next page load\" as Page
+participant "UI / useAuth().logout" as Consumer
+participant "session.ts" as Session
+participant "token-cache.ts" as Cache
+participant "oidc-spa" as OIDC
+participant "Next page load" as Page
 Consumer->Session: logout()
 Session->Cache: beginAuthLogout()
 Cache->Cache: clearCachedAuth()\nremoveItem(AUTH_FALLBACK_KEY)
@@ -212,27 +210,28 @@ Note over Page: After 30s, marker is removed\non next writeCachedAuth() call\n(c
 ```plantuml
 @startuml
 package "Web Client (browser)" {
-package "UI Layer" {
+package "UI Layer" as UI {
 [__root.tsx\nbootstrapOidc + OidcInitializationGate\n+ AuthenticatedShell] as Root
 [guard.ts\nrequireAuth()] as Guards
 [React hooks / components\nuseAuth() via @/core/auth only] as Hooks
 }
-package "Auth Core" {
+package "Auth Core" as AuthCore {
 [index.ts\npublic auth barrel] as Facade
 [use-auth.ts\nuseAuth() (sole useOidc consumer)] as UseAuth
 [oidc.ts\nbootstrapOidc / getOidc\nOidcInitializationGate] as OIDC
 [session.ts\ngetAccessToken / refreshAccessToken\nisAuthenticated / logout] as Session
 [token-cache.ts\nlocalStorage read/write\nfreshness + logout guards] as TokenCache
 }
-package "Browser Storage" {
+package "Browser Storage" as BrowserStorage {
 [localStorage\ngrocerun:auth-token-cache\ngrocerun:auth-fallback\ngrocerun:auth-logout-in-progress] as LS
 [sessionStorage\n__grocerun_test_token__\n(test mode only)] as SS
 }
-package "Token Consumers" {
+package "Token Consumers" as Consumers {
 [api.ts\nBearer header] as APIClient
 [RxDB sync handlers\npull / push] as Sync
 }
-UI --> Facade
+Root --> OIDC
+Hooks --> Facade
 Facade --> UseAuth
 Facade --> Session
 Facade --> Guards
@@ -244,10 +243,11 @@ Session --> OIDC
 TokenCache --> LS
 Guards --> Session
 Guards --> OIDC
-Consumers --> Facade
+APIClient --> Facade
+Sync --> Facade
 }
 package "External" {
-[Google OIDC\naccounts.google.com] as Google
+[OIDC Provider\n(Google or standard PKCE)] as Google
 [NestJS API\n(out of scope)] as Server_API
 }
 OIDC --> Google : full-page redirect (prompt=none)
@@ -364,16 +364,12 @@ export async function requireAuth(): Promise<void> {
 }
 ```
 
-### Bootstrap configuration (`apps/web/src/routes/__root.tsx:35-57`)
+### Bootstrap configuration (`apps/web/src/routes/__root.tsx:33-60`, `apps/web/src/core/auth/oidc-config.ts:42-74`)
 
 ```typescript
-// Real mode config
+// Real mode config (resolveOidcConfig adds Google-only __unsafe_* flags only when isGoogleIssuer(issuerUri) is true)
 {
-  implementation: "real",
-  issuerUri: "https://accounts.google.com",
-  clientId: oidcConfig.clientId,
-  __unsafe_clientSecret: oidcConfig.clientSecret,
-  __unsafe_useIdTokenAsAccessToken: true,
+  ...bootstrapConfig,
   sessionRestorationMethod: "full page redirect",
   BASE_URL: import.meta.env.BASE_URL,
   scopes: ["profile", "email"],
@@ -398,10 +394,9 @@ export async function requireAuth(): Promise<void> {
 
 | Scenario | Detection | Behaviour | Source |
 |----------|-----------|-----------|--------|
-| Full-page redirect fails (mobile / 3PC) | `oidc.isUserLoggedIn === false` after bootstrap | `consumeAuthFallbackFlag()` → if true and cached token exists → render with cached user. If no cached token → `shouldRetry = true` → `PageLoading` (retry on next load). | `__root.tsx:124-135` |
-| Fallback flag already consumed (previous load) | `consumeAuthFallbackFlag()` returns `false` | `shouldRetry = false`. Render `AuthenticatedShell` with `null` user. Route guards redirect to `/login`. | `__root.tsx:132` |
-| Fallback flag consumed but no cached token | `readCachedAuth()` returns `null` | `shouldRetry = true` → `PageLoading` render. Next page load triggers full retry. | `__root.tsx:131, 160-162` |
-| OIDC state shows "explicitly logged out" | `getOidcSpaAuthState()` includes `'explicitly logged out'` | `shouldRetry = false`. No retry. No fallback. User must re-authenticate. | `__root.tsx:128-129` |
+| Full-page redirect fails (mobile / 3PC) | Live OIDC session unavailable after bootstrap | `AuthenticatedShell` checks `readCachedAuth()` and `useAuth()` restores user state from cache while OIDC retries on reload. | `__root.tsx:76-149`, `use-auth.ts` |
+| No live OIDC session and no valid cached token | `requireAuth()` / `isAuthenticated()` false | Route guard redirects to `/login`. | `guard.ts`, `session.ts` |
+| Explicit logout | `logout()` → `beginAuthLogout()` | Cache cleared and re-seed blocked for 30s (`AUTH_LOGOUT_RESEED_BLOCK_MS`). | `session.ts`, `token-cache.ts` |
 
 ### Token cache failures
 
@@ -442,24 +437,14 @@ export async function requireAuth(): Promise<void> {
 ### Test coverage
 
 | # | Test | Scope | Status |
-|---|------|-------|--------|
-| 1 | `writeCachedAuth` respects logout block (`hasRecentLogoutInProgress`) | Unit — `token-cache.ts` | To be written |
-| 2 | `writeCachedAuth` clears cache when token is expired / nearly expired | Unit — `token-cache.ts` | To be written |
-| 3 | `writeCachedAuth` writes valid cache entry and clears logout marker | Unit — `token-cache.ts` | To be written |
-| 4 | `readCachedAuth` returns parsed value when shape + freshness valid | Unit — `token-cache.ts` | To be written |
-| 5 | `readCachedAuth` clears cache and returns null for expired token | Unit — `token-cache.ts` | To be written |
-| 6 | `readCachedAuth` clears cache and returns null for malformed entry | Unit — `token-cache.ts` | To be written |
-| 7 | `consumeAuthFallbackFlag` is one-shot (returns true once, then false) | Unit — `token-cache.ts` | To be written |
-| 8 | `hasRecentLogoutInProgress` respects 30s window | Unit — `token-cache.ts` | To be written |
-| 9 | `hasRecentLogoutInProgress` cleans up stale marker after 30s | Unit — `token-cache.ts` | To be written |
-| 10 | `getAccessToken` returns live token when logged in, caches it | Unit — `session.ts` | Written |
-| 11 | `getAccessToken` falls back to cached token when not logged in | Unit — `session.ts` | Written |
-| 12 | `refreshAccessToken` renews and re-caches | Unit — `session.ts` | Written |
-| 13 | `isAuthenticated` returns true for test token or fresh cached token | Unit — `session.ts` | Written |
-| 14 | `logout` -> `beginAuthLogout` prevents immediate re-cache | Integration — full flow | Written |
-| 15 | `requireAuth` allows cached/live auth and redirects to `/login` when unauthenticated | Unit — `guard.ts` | Written |
-| 16 | `useAuth` persists live session and reloads on account switch | Unit — `use-auth.ts` | Written |
-| 17 | E2E: page load with test token bypasses OIDC entirely | E2E — Playwright | Written (test mode) |
+|---|---|---|---|
+| 1 | `writeCachedAuth` & `readCachedAuth` store/read fresh tokens, reject expired/malformed cache | Unit — `token-cache.test.ts` | Written |
+| 2 | `beginAuthLogout` blocks cache re-seeding during 30s logout window | Unit — `token-cache.test.ts` | Written |
+| 3 | `consumeAuthFallbackFlag` is one-shot (returns true once, then false) | Unit — `token-cache.test.ts` | Written |
+| 4 | `resolveOidcConfig` Google vs standard PKCE provider handling | Unit — `oidc-config.test.ts` | Written |
+| 5 | `getAccessToken`, `refreshAccessToken`, `isAuthenticated`, `logout` | Unit — `session.test.ts` | Written |
+| 6 | `requireAuth` allows cached/live auth and redirects to `/login` when unauthenticated | Unit — `guard.test.ts` | Written |
+| 7 | E2E: page load with test token bypasses OIDC and account switch isolates data | E2E — Playwright | Written (`smoke.spec.ts`, `account-switch.spec.ts`) |
 
 ### Running tests
 
@@ -478,11 +463,7 @@ npx playwright test apps/e2e/tests/account-switch.spec.ts
 
 Key debug/observability points:
 
-1. **Token cache logging**: `writeCachedAuth` and `readCachedAuth` log cache
-   operations at `debug` level. Set `localStorage.debug = 'grocerun:auth:*'` to
-   enable in browser devtools.
-
-2. **Fallback flag inspection**: `localStorage.getItem('grocerun:auth-fallback')` in
+1. **Fallback flag inspection**: `localStorage.getItem('grocerun:auth-fallback')` in
    devtools shows whether the fallback flag is set.
 
 3. **Logout marker inspection**: `localStorage.getItem('grocerun:auth-logout-in-progress')`

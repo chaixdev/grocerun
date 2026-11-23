@@ -24,7 +24,7 @@ active (non-completed) list per store.
 ### Out of scope
 
 - List item CRUD mechanics (toggle, quantity, add/remove) beyond their guard logic.
-- Catalog item creation and auto-learning (covered in
+- Catalog item creation and auto-learning (see `apps/server/src/lists/lists.service.ts`).
 - RxDB replication and pull/push mechanics (covered in
   [`docs/constraints/local-first-and-sync.md`](../constraints/local-first-and-sync.md)).
 - Household invitation and membership checks (covered by `AccessService` — see
@@ -68,8 +68,8 @@ COMPLETED : immutable terminal state
 
 ```plantuml
 @startuml
-participant \"Frontend\" as FE
-participant \"lists.service.ts\" as SVC
+participant "Frontend" as FE
+participant "lists.service.ts" as SVC
 FE->SVC: POST /lists/:listId/start-shopping
 Note over SVC: 1. Verify store access (userId)
 alt status is SHOPPING
@@ -89,8 +89,8 @@ Note over FE: onSuccess: resyncLists() + resyncListItems()
 
 ```plantuml
 @startuml
-participant \"Frontend\" as FE
-participant \"lists.service.ts\" as SVC
+participant "Frontend" as FE
+participant "lists.service.ts" as SVC
 FE->SVC: POST /lists/:listId/complete
 Note over SVC: 1. Fetch list with items
 Note over SVC: 2. Verify store access (userId)
@@ -109,8 +109,8 @@ Note over FE: onSuccess: resyncLists() + resyncListItems()
 
 ```plantuml
 @startuml
-participant \"Frontend\" as FE
-participant \"lists.service.ts\" as SVC
+participant "Frontend" as FE
+participant "lists.service.ts" as SVC
 FE->SVC: POST /lists/:listId/cancel-shopping
 Note over SVC: 1. Fetch list
 Note over SVC: 2. Verify store access (userId)
@@ -137,7 +137,7 @@ package "Server (apps/server/)" {
 [shared/access.service.ts\nverifyStoreAccess() → HTTP exceptions] as Access
 [Prisma ORM → SQLite] as DB
 }
-Frontend --> Ctrl : HTTP (Bearer JWT)
+Hooks --> Ctrl : HTTP (Bearer JWT)
 Ctrl --> Svc
 Svc --> Access
 Svc --> DB
@@ -211,7 +211,7 @@ Error responses follow NestJS conventions:
 
 ### Frontend hooks
 
-File: `apps/web/src/features/lists/hooks/useLists.ts:86-126`
+File: `apps/web/src/features/lists/hooks/useLists.ts:108-149`
 
 | Hook | Endpoint | On success |
 |------|----------|------------|
@@ -265,7 +265,7 @@ npx vitest run apps/server/test/lists/
 ### Test fixtures
 
 Tests use a shared test harness (`apps/server/test/helpers.ts`):
-- `createTestApp()` — boots a NestJS testing module with an isolated PostgreSQL
+- `createTestApp()` — boots a NestJS testing module with an isolated SQLite
   database.
 - `seedBaseFixtures()` — creates a household, default user, and other seed data.
 - `clearDomainData()` — wipes domain tables between tests (leaves seed fixtures
