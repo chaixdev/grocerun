@@ -20,7 +20,7 @@ aliases for automated updates:
 | `X.Y` | floating | Latest `X.Y.z` — bumped with each patch release |
 | `X.Y.Z` | immutable | Pinned release — never overwritten |
 
-**Source:** `.github/workflows/docker-build.yml:43-48` (semver tag generation)
+**Source:** `.github/workflows/docker-build.yml:34-43` (semver tag generation)
 
 On every release, CI pushes the specific version tag and bumps the floating tags:
 
@@ -110,7 +110,7 @@ ansible-playbook playbooks/homelab-deploy-apps.yml --tags=grocerun
 Release candidates follow the standard flow — merge to `main` and they deploy to
 staging automatically via the `:latest` tag. No separate RC tagging is needed.
 
-The existing `deploy-staging.sh` script (root of repo) is the manual equivalent
+The existing `scripts/deploy-staging.sh` script is the manual equivalent
 for local development; CI replaces it for automated main→staging deploys.
 
 ## Shared OIDC Caveat

@@ -23,7 +23,7 @@ Check files live in `.opencode/skills/coding-standards/`:
 | F | Security & Auth | `.opencode/skills/coding-standards/security-auth.md` |
 | G | Structure & Quality | `.opencode/skills/coding-standards/structure-quality.md` |
 | H | Domain Modeling | `.opencode/skills/coding-standards/domain-modeling.md` |
-| T | Test Surface | `.opencode/skills/test-design/SKILL.md` (`## Test-surface review`) |
+| T | Test Surface | `.opencode/skills/test-design/SKILL.md` (`## Test-Surface Review (Step 4 — Track T)`) |
 
 ## Phase 0 — Context Acquisition
 

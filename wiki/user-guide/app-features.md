@@ -94,10 +94,9 @@ When you tap **Go Shopping**:
 
 ### Collaborative shopping
 
-Any household member can edit `PLANNING` and `SHOPPING` lists simultaneously —
-there is no exclusive lock (`GROCERUN-64`). Changes sync across household
-devices in real time via SSE + RxDB. Once a trip is completed (`COMPLETED`), the
-list becomes immutable.
+Any household member can edit a list simultaneously while planning or shopping —
+changes sync across household devices in real time. Once a trip is completed,
+the list becomes read-only.
 
 ### Cancel shopping
 
@@ -150,4 +149,4 @@ planned for future releases.
 
 ---
 
-**Last Updated:** June 15, 2026
+**Last Updated:** November 23, 2026

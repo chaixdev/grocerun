@@ -361,4 +361,4 @@ preserve the Authentik state between runs.
 
 ---
 
-**Last Updated:** June 23, 2026
+**Last Updated:** November 23, 2026

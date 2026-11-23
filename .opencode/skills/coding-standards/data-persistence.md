@@ -14,7 +14,7 @@
 - **DATA-07** Soft-delete cascades (`apps/server/src/shared/cascade-soft-delete.ts`) must delete children before parents: `ListItem → List → Item → Section → Store → Household`.
 - **DATA-08** Restore-on-create: when creating a record matching a soft-deleted natural key (`Item[storeId, name]`, `ListItem[listId, itemId]`), restore (`deleted: false, deletedAt: null`) in a transaction so sync IDs remain continuous.
 - **DATA-09** Schema changes require a new kebab-case Prisma migration (`npx prisma migrate dev --name <desc>` in `apps/server`); never edit committed migrations.
-- **DATA-10** Model domain enums as `String` columns with Zod validation (`ListStatus`, `InvitationStatus`) unless a SQLite-safe native enum already exists; avoid breaking DDL changes on SQLite.
+- **DATA-10** Prefer `String` columns with Zod validation for new domain status/category fields (`ListStatus` and `InvitationStatus` already exist as native Prisma `enum`s in `apps/server/prisma/schema.prisma:122,204` — avoid adding new native Prisma enums on SQLite).
 
 ## RxDB Client Storage
 
