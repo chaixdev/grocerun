@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { TanStackRouterVite } from '@tanstack/router-plugin/vite'
 import { oidcSpa } from 'oidc-spa/vite-plugin'
+import { VitePWA } from 'vite-plugin-pwa'
 import path from 'node:path'
 
 export default defineConfig({
@@ -11,6 +12,41 @@ export default defineConfig({
     TanStackRouterVite({ target: 'react', autoCodeSplitting: true, routeFileIgnorePattern: '__tests__' }) as PluginOption,
     react() as PluginOption,
     tailwindcss() as PluginOption,
+    // Offline app shell (AC-001, AC-008). Registration is manual
+    // (`injectRegister: false`) so `core/pwa/register.ts` can defer it past the
+    // OIDC authorization-code exchange instead of reloading mid-callback.
+    VitePWA({
+      strategies: 'generateSW',
+      registerType: 'autoUpdate',
+      injectRegister: false,
+      // `public/manifest.json` is authored by hand and already linked in index.html.
+      manifest: false,
+      devOptions: { enabled: false },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,json}'],
+        // The WebCrypto polyfill shim is large and not needed once subtler
+        // browsers are unsupported; never precache it into the app shell.
+        globIgnores: ['**/webcrypto-liner*'],
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/config\.js$/],
+        cleanupOutdatedCaches: true,
+        runtimeCaching: [
+          {
+            // Docker injects `/config.js` at container start, so it can never be
+            // precached; serve the cached copy immediately and refresh behind it.
+            urlPattern: /\/config\.js$/,
+            handler: 'StaleWhileRevalidate',
+            options: { cacheName: 'grocerun-runtime-config' },
+          },
+          {
+            // API responses are owned by the persisted query cache; the worker
+            // must never serve stale REST data from a Workbox cache.
+            urlPattern: /\/api\//,
+            handler: 'NetworkOnly',
+          },
+        ],
+      },
+    }) as PluginOption,
     {
       name: 'runtime-config',
       // Inject script tag into built index.html

@@ -16,6 +16,7 @@ out/
 # production builds
 build/
 dist/
+dev-dist/
 
 # misc
 .DS_Store

@@ -33,6 +33,7 @@ import {
 } from '@/core/query'
 import { OutboxProvider, useOutboxEngine } from '@/core/outbox'
 import { startForegroundSyncStream } from '@/core/sse'
+import { registerAppServiceWorker } from '@/core/pwa'
 
 const isTestMode = typeof window !== 'undefined'
   && (() => { try { return checkTestMode() } catch { return false } })()
@@ -101,6 +102,24 @@ export const Route = createRootRoute({
 })
 
 function RootLayout() {
+  // Register the offline app shell once the first load settles, i.e. after
+  // `bootstrapOidc()` has run and the OIDC gate has had its chance to exchange
+  // an authorization code. `registerAppServiceWorker` skips callback URLs and
+  // test mode, so an `autoUpdate` reload can never abort an OIDC login.
+  useEffect(() => {
+    const register = () => {
+      void registerAppServiceWorker({ testMode: isTestMode }).catch((error) => {
+        console.error('[grocerun] Service worker registration failed:', error)
+      })
+    }
+    if (document.readyState === 'complete') {
+      register()
+      return
+    }
+    window.addEventListener('load', register, { once: true })
+    return () => window.removeEventListener('load', register)
+  }, [])
+
   const content = isTestMode ? <TestShell /> : <LiveRoot />
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
