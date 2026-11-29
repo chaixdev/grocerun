@@ -4,12 +4,12 @@
  * Single import surface for application auth. Consumers should import from
  * `@/core/auth` rather than reaching into individual auth modules:
  *
- * - React components: `useAuth()` for reactive OIDC-backed state
+ * - React components: `useAuth()` for context-backed auth state
  * - Route guards: `requireAuth()`
- * - Imperative code (api, database, sync): session helpers
+ * - Imperative code (api, query cache, outbox): session helpers
  *
- * `useOidc` is deliberately NOT exported here — use-auth.ts is the only React
- * consumer of OIDC state.
+ * `useOidc` is deliberately NOT exported here — only the live auth provider
+ * reads OIDC state.
  */
 
 export {
@@ -18,6 +18,8 @@ export {
   getAccessToken,
   refreshAccessToken,
   getAccountKey,
+  hasDurableIdentity,
+  readDurableIdentity,
   persistLiveSession,
   logout,
   invalidateSession,
@@ -28,7 +30,11 @@ export {
 } from './session'
 export type { AppAuthUser, SessionEvent } from './session'
 export { requireAuth } from './guard'
-export { useAuth } from './use-auth'
+export { useAuth, useOptionalAuth, AuthProvider } from './auth-context'
+export type { UseAuthState } from './auth-context'
+export { useLiveAuth } from './use-auth'
+export { OfflineAuthenticatedShell } from './OfflineAuthenticatedShell'
+export type { DurableAuthIdentity } from './token-cache'
 // Internal but available through the barrel for the app shell and session layer.
 export { bootstrapOidc, getOidc, OidcInitializationGate } from './oidc'
 export { isTokenFresh, getTokenDiagnostics } from './token-cache'

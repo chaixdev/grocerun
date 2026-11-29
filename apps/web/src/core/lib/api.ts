@@ -13,16 +13,54 @@
  */
 
 import { z } from 'zod'
-import { invalidateSession, getAccessToken, refreshAccessToken } from '@/core/auth/session'
+import {
+  invalidateSession,
+  getAccessToken,
+  hasDurableIdentity,
+  refreshAccessToken,
+} from '@/core/auth/session'
 
 export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
-    public details?: unknown
+    public details?: unknown,
+    public code?: string
   ) {
     super(message)
     this.name = 'ApiError'
+  }
+}
+
+export type RequestOptions = {
+  headers?: Record<string, string>
+}
+
+type ErrorPayload = {
+  message?: string
+  code?: string
+}
+
+async function toApiError(res: Response): Promise<ApiError> {
+  const errorData: ErrorPayload = await res.json().catch(() => ({}))
+  return new ApiError(
+    errorData.message || `API request failed: ${res.statusText}`,
+    res.status,
+    errorData,
+    typeof errorData.code === 'string' ? errorData.code : undefined,
+  )
+}
+
+function buildHeaders(
+  accessToken: string | null | undefined,
+  options: RequestInit,
+  extra: RequestOptions | undefined,
+): HeadersInit {
+  return {
+    'Content-Type': 'application/json',
+    ...(accessToken && { Authorization: `Bearer ${accessToken}` }),
+    ...options.headers,
+    ...extra?.headers,
   }
 }
 
@@ -30,36 +68,33 @@ async function request<T>(
   endpoint: string,
   options: RequestInit = {},
   schema?: z.ZodSchema<T>,
+  extra?: RequestOptions,
 ): Promise<T> {
   const accessToken = await getAccessToken()
 
   const res = await fetch(`/api/v1${endpoint}`, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(accessToken && {
-        Authorization: `Bearer ${accessToken}`
-      }),
-      ...options.headers,
-    },
+    headers: buildHeaders(accessToken, options, extra),
   })
 
-  // On 401, try refreshing tokens once and retry
-  if (res.status === 401 && accessToken) {
+  // On 401, try refreshing tokens once and retry. A durable cached identity
+  // means an offline cold boot may have no in-memory token yet, but an online
+  // reconnect can still mint one (AC-008).
+  if (res.status === 401 && (accessToken || hasDurableIdentity())) {
     const retryToken = await refreshAccessToken()
     if (!retryToken) {
-      invalidateSession()
+      // Never wipe durable identity while offline — an online refresh failure
+      // is the only server-driven signal that the session is truly dead.
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        invalidateSession()
+      }
       throw new ApiError('Session expired', 401)
     }
 
     try {
       const retryRes = await fetch(`/api/v1${endpoint}`, {
         ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${retryToken}`,
-          ...options.headers,
-        },
+        headers: buildHeaders(retryToken, options, extra),
       })
 
       if (retryRes.status === 401) {
@@ -68,12 +103,7 @@ async function request<T>(
       }
 
       if (!retryRes.ok) {
-        const errorData = await retryRes.json().catch(() => ({}))
-        throw new ApiError(
-          errorData.message || `API request failed: ${retryRes.statusText}`,
-          retryRes.status,
-          errorData
-        )
+        throw await toApiError(retryRes)
       }
 
       const data = await retryRes.json()
@@ -87,12 +117,7 @@ async function request<T>(
   }
 
   if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}))
-    throw new ApiError(
-      errorData.message || `API request failed: ${res.statusText}`,
-      res.status,
-      errorData
-    )
+    throw await toApiError(res)
   }
 
   const data = await res.json()
@@ -104,27 +129,39 @@ async function request<T>(
  * Client-side API client.
  */
 export const api = {
-  get<T>(endpoint: string, schema?: z.ZodSchema<T>): Promise<T> {
-    return request(endpoint, { method: 'GET' }, schema)
+  get<T>(endpoint: string, schema?: z.ZodSchema<T>, options?: RequestOptions): Promise<T> {
+    return request(endpoint, { method: 'GET' }, schema, options)
   },
 
-  post<T>(endpoint: string, body?: unknown, schema?: z.ZodSchema<T>): Promise<T> {
+  post<T>(
+    endpoint: string,
+    body?: unknown,
+    schema?: z.ZodSchema<T>,
+    options?: RequestOptions,
+  ): Promise<T> {
     return request(
       endpoint,
       { method: 'POST', body: body !== undefined ? JSON.stringify(body) : undefined },
-      schema
+      schema,
+      options,
     )
   },
 
-  patch<T>(endpoint: string, body: unknown, schema?: z.ZodSchema<T>): Promise<T> {
+  patch<T>(
+    endpoint: string,
+    body: unknown,
+    schema?: z.ZodSchema<T>,
+    options?: RequestOptions,
+  ): Promise<T> {
     return request(
       endpoint,
       { method: 'PATCH', body: JSON.stringify(body) },
-      schema
+      schema,
+      options,
     )
   },
 
-  delete<T>(endpoint: string, schema?: z.ZodSchema<T>): Promise<T> {
-    return request(endpoint, { method: 'DELETE' }, schema)
+  delete<T>(endpoint: string, schema?: z.ZodSchema<T>, options?: RequestOptions): Promise<T> {
+    return request(endpoint, { method: 'DELETE' }, schema, options)
   },
 }

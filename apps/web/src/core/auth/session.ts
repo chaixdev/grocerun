@@ -13,9 +13,12 @@ import { getOidc } from './oidc'
 import {
   beginAuthLogout,
   clearCachedAuth,
+  clearDurableIdentity,
   getCachedAccessToken,
   getCachedUser,
+  hasDurableIdentity,
   readCachedAuth,
+  readDurableIdentity,
   writeCachedAuth,
 } from './token-cache'
 
@@ -162,8 +165,12 @@ export function getAccountKey(): string | null {
   const cachedUser = getCachedUser()
   if (cachedUser) return cachedUser.sub
 
-  return null
+  // Expired-token offline cold boot: the durable identity still scopes the
+  // persisted query cache and outbox to the correct account (AC-008/AC-009).
+  return readDurableIdentity()?.sub ?? null
 }
+
+export { hasDurableIdentity, readDurableIdentity }
 
 // ---------------------------------------------------------------------------
 // Lifecycle
@@ -202,6 +209,7 @@ export function logout(): void {
  */
 export function invalidateSession(): void {
   clearCachedAuth()
+  clearDurableIdentity()
   emitSessionChange({ type: 'invalidated' })
 }
 

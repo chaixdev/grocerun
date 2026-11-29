@@ -11,7 +11,13 @@ type CachedAuth = {
   expiresAt: number
 }
 
+export type DurableAuthIdentity = CachedAuthUser & {
+  /** Epoch ms when the identity was last observed in a live OIDC session. */
+  cachedAt: number
+}
+
 const AUTH_TOKEN_CACHE_KEY = 'grocerun:auth-token-cache'
+const AUTH_IDENTITY_KEY = 'grocerun:auth-identity'
 const AUTH_FALLBACK_KEY = 'grocerun:auth-fallback'
 const AUTH_LOGOUT_IN_PROGRESS_KEY = 'grocerun:auth-logout-in-progress'
 const AUTH_CACHE_EXPIRY_SKEW_MS = 60_000
@@ -37,8 +43,53 @@ export function isTokenFresh(expiresAt: number): boolean {
   return expiresAt > Date.now() + AUTH_CACHE_EXPIRY_SKEW_MS
 }
 
+/**
+ * Clear only the short-lived JWT cache. Durable identity is intentionally
+ * preserved so an offline cold boot after token expiry can still identify
+ * the account (AC-008). Use `clearDurableIdentity()` for logout/invalidation.
+ */
 export function clearCachedAuth(): void {
   try { localStorage.removeItem(AUTH_TOKEN_CACHE_KEY) } catch { /* noop */ }
+}
+
+export function clearDurableIdentity(): void {
+  try { localStorage.removeItem(AUTH_IDENTITY_KEY) } catch { /* noop */ }
+}
+
+function writeDurableIdentity(user: CachedAuthUser): void {
+  if (hasRecentLogoutInProgress()) return
+  try {
+    localStorage.setItem(AUTH_IDENTITY_KEY, JSON.stringify({
+      sub: user.sub,
+      name: user.name,
+      email: user.email,
+      picture: user.picture,
+      cachedAt: Date.now(),
+    } satisfies DurableAuthIdentity))
+  } catch { /* storage unavailable */ }
+}
+
+export function readDurableIdentity(): DurableAuthIdentity | null {
+  try {
+    const raw = localStorage.getItem(AUTH_IDENTITY_KEY)
+    if (!raw) return null
+    // SAFETY: JSON.parse returns `any`; validated field-by-field below.
+    const value = JSON.parse(raw) as Partial<DurableAuthIdentity>
+    if (!value || typeof value.sub !== 'string') return null
+    return {
+      sub: value.sub,
+      name: typeof value.name === 'string' ? value.name : undefined,
+      email: typeof value.email === 'string' ? value.email : undefined,
+      picture: typeof value.picture === 'string' ? value.picture : undefined,
+      cachedAt: typeof value.cachedAt === 'number' ? value.cachedAt : 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function hasDurableIdentity(): boolean {
+  return readDurableIdentity() !== null
 }
 
 export function markAuthFallbackAvailable(): void {
@@ -76,6 +127,7 @@ export function hasRecentLogoutInProgress(): boolean {
 
 export function beginAuthLogout(): void {
   clearCachedAuth()
+  clearDurableIdentity()
   try {
     localStorage.removeItem(AUTH_FALLBACK_KEY)
     localStorage.setItem(AUTH_LOGOUT_IN_PROGRESS_KEY, String(Date.now()))
@@ -88,8 +140,13 @@ export function clearAuthLogoutMarker(): void {
 
 export function writeCachedAuth(params: { accessToken: string; user: CachedAuthUser }): void {
   if (hasRecentLogoutInProgress()) return
+
+  // Durable identity outlives the short-lived JWT so expired-token offline
+  // cold boots can still resolve the account (AC-008).
+  writeDurableIdentity(params.user)
+
   const expiresAt = getTokenExpiresAt(params.accessToken)
-    if (!expiresAt || !isTokenFresh(expiresAt)) {
+  if (!expiresAt || !isTokenFresh(expiresAt)) {
     clearCachedAuth()
     return
   }

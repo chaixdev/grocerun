@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Outlet, createRootRoute, Link } from '@tanstack/react-router'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
+import type { QueryClient } from '@tanstack/react-query'
 import { Header } from '@/components/header'
 import { ThemeProvider } from '@/components/theme-provider'
 import { ResponsiveShell } from '@/components/layout/responsive-shell'
@@ -7,9 +9,28 @@ import { Toaster } from '@/components/ui/sonner'
 import { DiagnosticsGate } from '@/components/diagnostics-gate'
 import { PageLoading } from '@/components/ui/page-loading'
 import { ErrorComponent } from '@/components/error-boundary'
-import { bootstrapOidc, OidcInitializationGate, useAuth, isTestMode as checkTestMode } from '@/core/auth'
+import {
+  AuthProvider,
+  OfflineAuthenticatedShell,
+  OidcInitializationGate,
+  bootstrapOidc,
+  hasDurableIdentity,
+  isTestMode as checkTestMode,
+  readDurableIdentity,
+  useAuth,
+  useLiveAuth,
+  type UseAuthState,
+} from '@/core/auth'
 import { resolveOidcConfig } from '@/core/auth/oidc-config'
 import { api } from '@/core/lib/api'
+import {
+  createAccountPersister,
+  createAppQueryClient,
+  shouldDehydrateMutation,
+  QUERY_CACHE_BUSTER,
+  QUERY_CACHE_MAX_AGE_MS,
+} from '@/core/query'
+import { startForegroundSyncStream } from '@/core/sse'
 
 const isTestMode = typeof window !== 'undefined'
   && (() => { try { return checkTestMode() } catch { return false } })()
@@ -78,11 +99,7 @@ export const Route = createRootRoute({
 })
 
 function RootLayout() {
-  const content = isTestMode ? <TestShell /> : (
-    <OidcInitializationGate fallback={<PageLoading />}>
-      <AuthenticatedShell />
-    </OidcInitializationGate>
-  );
+  const content = isTestMode ? <TestShell /> : <LiveRoot />
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       {content}
@@ -90,23 +107,79 @@ function RootLayout() {
   )
 }
 
+/**
+ * Chooses between the offline durable-identity shell and the live OIDC gate.
+ * The offline decision is taken once at cold boot; an `online` event hands the
+ * tree back to the live gate so token refresh runs before any outbox flush.
+ */
+function LiveRoot() {
+  const [offlineBoot] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false && hasDurableIdentity(),
+  )
+  const [useOfflineShell, setUseOfflineShell] = useState(offlineBoot)
+  const [offlineIdentity] = useState(() => (offlineBoot ? readDurableIdentity() : null))
+
+  useEffect(() => {
+    if (!useOfflineShell) return
+    const handleOnline = () => setUseOfflineShell(false)
+    window.addEventListener('online', handleOnline)
+    return () => window.removeEventListener('online', handleOnline)
+  }, [useOfflineShell])
+
+  if (useOfflineShell && offlineIdentity) {
+    return (
+      <OfflineAuthenticatedShell identity={offlineIdentity}>
+        <AuthenticatedShell />
+      </OfflineAuthenticatedShell>
+    )
+  }
+
+  return (
+    <OidcInitializationGate fallback={<PageLoading />}>
+      <LiveAuthGate />
+    </OidcInitializationGate>
+  )
+}
+
+/** Publishes the live OIDC-backed auth value to the context-backed `useAuth()`. */
+function LiveAuthGate() {
+  const auth = useLiveAuth()
+  return (
+    <AuthProvider value={auth}>
+      <AuthenticatedShell />
+    </AuthProvider>
+  )
+}
+
 /** Test-mode shell — provides synthetic user data without requiring oidc-spa. */
 function TestShell() {
-  const testUser = { name: 'Test User', email: 'test@playwright.dev' }
+  const value = useMemo<UseAuthState>(() => ({
+    isAuthenticated: true,
+    isLoading: false,
+    initializationError: null,
+    user: { sub: 'test-playwright-user', name: 'Test User', email: 'test@playwright.dev' },
+    accountKey: 'test-playwright-user',
+    login: () => {},
+    logout: () => {},
+  }), [])
+  const testUser = value.user ?? undefined
+
   return (
-    <>
-      <Header user={testUser} />
-      <ResponsiveShell user={testUser}>
-        <Outlet />
-      </ResponsiveShell>
-      <Toaster />
-      <DiagnosticsGate />
-    </>
+    <AuthProvider value={value}>
+      <AccountQueryCache accountKey={value.accountKey ?? 'test-playwright-user'}>
+        <Header user={testUser} />
+        <ResponsiveShell user={testUser}>
+          <Outlet />
+        </ResponsiveShell>
+        <Toaster />
+        <DiagnosticsGate />
+      </AccountQueryCache>
+    </AuthProvider>
   )
 }
 
 function AuthenticatedShell() {
-  const { isAuthenticated, user: authUser } = useAuth()
+  const { isAuthenticated, user: authUser, accountKey } = useAuth()
 
   // Fetch DB user profile for avatar/name — prefers DB values over OIDC
   // token claims so that profile edits (e.g. updated avatar URL) are
@@ -125,9 +198,6 @@ function AuthenticatedShell() {
     return () => { cancelled = true }
   }, [isAuthenticated, authUser])
 
-  // Session persistence + auth fallback flag are handled internally by
-  // useAuth() — no need for a separate effect here.
-
   const user = isAuthenticated && authUser
     ? {
         name: dbUser?.name || authUser.name,
@@ -136,7 +206,7 @@ function AuthenticatedShell() {
       }
     : undefined
 
-  return (
+  const shell = (
     <>
       <Header user={user} />
       <ResponsiveShell user={user}>
@@ -146,4 +216,50 @@ function AuthenticatedShell() {
       <DiagnosticsGate />
     </>
   )
+
+  if (!accountKey) return shell
+
+  return (
+    <AccountQueryCache key={accountKey} accountKey={accountKey}>
+      {shell}
+    </AccountQueryCache>
+  )
+}
+
+/**
+ * Per-account persisted TanStack Query cache plus foreground SSE invalidation.
+ * Keyed by `accountKey` so switching accounts cannot hydrate another user's
+ * cache (AC-009).
+ */
+function AccountQueryCache({
+  accountKey,
+  children,
+}: {
+  accountKey: string
+  children: ReactNode
+}) {
+  const [queryClient] = useState(() => createAppQueryClient())
+  const persister = useMemo(() => createAccountPersister(accountKey), [accountKey])
+  const persistOptions = useMemo(() => ({
+    persister,
+    buster: QUERY_CACHE_BUSTER,
+    maxAge: QUERY_CACHE_MAX_AGE_MS,
+    dehydrateOptions: { shouldDehydrateMutation },
+  }), [persister])
+
+  return (
+    <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+      <ForegroundSyncInvalidator queryClient={queryClient} />
+      {children}
+    </PersistQueryClientProvider>
+  )
+}
+
+function ForegroundSyncInvalidator({ queryClient }: { queryClient: QueryClient }) {
+  useEffect(() => {
+    if (isTestMode) return
+    const stream = startForegroundSyncStream({ queryClient })
+    return () => stream.stop()
+  }, [queryClient])
+  return null
 }

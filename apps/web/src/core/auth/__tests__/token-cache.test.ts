@@ -4,8 +4,10 @@ import {
   consumeAuthFallbackFlag,
   getCachedAccessToken,
   getCachedUser,
+  hasDurableIdentity,
   markAuthFallbackAvailable,
   readCachedAuth,
+  readDurableIdentity,
   writeCachedAuth,
 } from '../token-cache'
 
@@ -29,13 +31,25 @@ describe('token-cache', () => {
     expect(getCachedUser()).toEqual({ sub: 'google-sub', name: 'Mobile User' })
   })
 
-  it('rejects expired tokens and clears malformed cache', () => {
+  it('rejects expired tokens but keeps the durable identity for offline cold boot', () => {
     const token = jwt({ exp: Math.floor(Date.now() / 1000) - 1 })
 
-    writeCachedAuth({ accessToken: token, user: { sub: 'google-sub' } })
+    writeCachedAuth({ accessToken: token, user: { sub: 'google-sub', name: 'Mobile User' } })
 
     expect(readCachedAuth()).toBeNull()
     expect(getCachedAccessToken()).toBeNull()
+    expect(hasDurableIdentity()).toBe(true)
+    expect(readDurableIdentity()).toMatchObject({ sub: 'google-sub', name: 'Mobile User' })
+  })
+
+  it('clears the durable identity on explicit logout', () => {
+    const token = jwt({ exp: Math.floor(Date.now() / 1000) + 600 })
+    writeCachedAuth({ accessToken: token, user: { sub: 'google-sub' } })
+    expect(hasDurableIdentity()).toBe(true)
+
+    beginAuthLogout()
+
+    expect(hasDurableIdentity()).toBe(false)
   })
 
   it('does not reseed cache during the logout guard window', () => {

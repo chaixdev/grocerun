@@ -1,10 +1,10 @@
 /**
- * React auth hook — the only React consumer of OIDC state (GROCERUN-69).
+ * Live OIDC-backed auth hook (GROCERUN-69).
  *
  * Wraps `useOidc()` and normalises the oidc-spa union type into a stable,
- * application-facing shape. All components must obtain auth state through
- * `useAuth()`; imperative code (route guards, api, database) uses the session
- * helpers from session.ts.
+ * application-facing shape. The live value is published through `AuthProvider`
+ * (see `__root.tsx`) so components consume auth via context-backed `useAuth()`
+ * and never call `useOidc()` themselves.
  *
  * Login redirects are owned by the router (`beforeLoad` guards) — this hook
  * only starts the OIDC login flow.
@@ -19,18 +19,12 @@ import {
   type AppAuthUser,
 } from '@/core/auth/session'
 import { markAuthFallbackAvailable, getCachedUser } from '@/core/auth/token-cache'
+import type { UseAuthState } from './auth-context'
 
-export type UseAuthState = {
-  isAuthenticated: boolean
-  isLoading: boolean
-  initializationError: unknown
-  user: AppAuthUser | null
-  accountKey: string | null
-  login: () => void
-  logout: () => void
-}
+export type { UseAuthState } from './auth-context'
 
-export function useAuth(): UseAuthState {
+/** Live OIDC-backed auth state. Must run under `OidcInitializationGate`. */
+export function useLiveAuth(): UseAuthState {
   const oidc = useOidc()
 
   // isAuthenticated prefers live OIDC state but falls back to the session
@@ -61,10 +55,8 @@ export function useAuth(): UseAuthState {
   }, [oidc.isUserLoggedIn])
 
   // Account-change detection: when `sub` flips between two non-null values
-  // (e.g. a different Google account is silently active), hard-reload so RxDB
-  // re-initialises cleanly under the new account scope (ADR 007). The reload
-  // happens before any event listener could react, so the reload itself is the
-  // whole mechanism — no 'account-changed' event is emitted here.
+  // (e.g. a different Google account is silently active), hard-reload so the
+  // persisted query cache/outbox re-initialise under the new account scope.
   const currentSub = user?.sub ?? null
   const prevSubRef = useRef<string | null>(null)
   useEffect(() => {
