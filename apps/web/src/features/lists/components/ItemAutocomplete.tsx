@@ -167,6 +167,7 @@ export function ItemAutocomplete({
                 onKeyDown={handleKeyDown}
                 placeholder={placeholder}
                 disabled={disabled}
+                data-testid="add-item-input"
                 className="w-full h-8 text-sm border-transparent bg-muted/50 focus:bg-background transition-colors"
                 autoComplete="off"
             />

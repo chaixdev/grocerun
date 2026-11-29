@@ -2,8 +2,8 @@
  * Smoke tests — verify the app loads and login page renders.
  *
  * No auth seeding required. When unauthenticated, the app redirects
- * to Google OAuth; the local /login page is only reachable by direct
- * navigation (users can manually go there to sign in).
+ * to the configured OIDC provider; the local /login page is only reachable
+ * by direct navigation (users can manually go there to sign in).
  */
 import { test, expect } from '@playwright/test';
 
@@ -14,9 +14,9 @@ test.describe('App smoke', () => {
       .toBeVisible({ timeout: 10000 });
   });
 
-  test('login page renders Sign in with Google button', async ({ page }) => {
+  test('login page renders Sign in button', async ({ page }) => {
     await page.goto('/login');
-    const btn = page.getByRole('button', { name: 'Sign in with Google' });
+    const btn = page.getByRole('button', { name: 'Sign in' });
     await expect(btn).toBeVisible();
     await expect(btn).toBeEnabled();
   });

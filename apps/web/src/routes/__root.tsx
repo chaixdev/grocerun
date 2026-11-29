@@ -14,6 +14,7 @@ import {
   OfflineAuthenticatedShell,
   OidcInitializationGate,
   bootstrapOidc,
+  getAccountKey,
   hasDurableIdentity,
   isTestMode as checkTestMode,
   readDurableIdentity,
@@ -172,17 +173,30 @@ function LiveAuthGate() {
   )
 }
 
-/** Test-mode shell — provides synthetic user data without requiring oidc-spa. */
+/** Test-mode shell — provides synthetic user data without requiring oidc-spa.
+ *
+ * Identity is derived from the injected test JWT (`getAccountKey()`), not a
+ * constant, so the per-account query cache/outbox are scoped exactly like a
+ * real multi-user session. Account-switch/revocation journeys depend on this
+ * isolation (AC-009). */
 function TestShell() {
-  const value = useMemo<UseAuthState>(() => ({
-    isAuthenticated: true,
-    isLoading: false,
-    initializationError: null,
-    user: { sub: 'test-playwright-user', name: 'Test User', email: 'test@playwright.dev' },
-    accountKey: 'test-playwright-user',
-    login: () => {},
-    logout: () => {},
-  }), [])
+  const value = useMemo<UseAuthState>(() => {
+    const accountKey = getAccountKey() ?? 'test-playwright-user'
+    const isPrimary = accountKey === 'test-playwright-user'
+    return {
+      isAuthenticated: true,
+      isLoading: false,
+      initializationError: null,
+      user: {
+        sub: accountKey,
+        name: isPrimary ? 'Test User' : 'Test User 2',
+        email: isPrimary ? 'test@playwright.dev' : 'test2@playwright.dev',
+      },
+      accountKey,
+      login: () => {},
+      logout: () => {},
+    }
+  }, [])
   const testUser = value.user ?? undefined
 
   return (
@@ -288,7 +302,9 @@ function ForegroundSyncInvalidator({ queryClient }: { queryClient: QueryClient }
   const engine = useOutboxEngine()
 
   useEffect(() => {
-    if (isTestMode) return
+    // Test mode uses the same real REST/SSE stack as production; the synthetic
+    // identity only replaces OIDC. Keeping the stream live is what makes
+    // multi-context convergence journeys observable in E2E (AC-005).
     const stream = startForegroundSyncStream({
       queryClient,
       onHouseholdRemoved: (householdId) => {

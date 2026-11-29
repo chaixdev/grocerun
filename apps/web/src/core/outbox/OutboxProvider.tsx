@@ -35,6 +35,7 @@ function rejectionMessage(rejection: OutboxRejection): string {
     case 'LIST_COMPLETED':
       return 'That list was completed, so the change could not be applied.'
     case 'MEMBERSHIP_REVOKED':
+    case 'HOUSEHOLD_ACCESS_REVOKED':
       return 'You no longer have access to that household.'
     case 'LIST_NOT_FOUND':
     case 'LIST_ITEM_NOT_FOUND':
@@ -61,7 +62,9 @@ export function OutboxProvider({ accountKey, engine: injected, children }: Outbo
     () => injected ?? createOutboxEngine({
       accountKey,
       queryClient,
-      onRejected: (rejection) => toast.error(rejectionMessage(rejection)),
+      onRejected: (rejection) => toast.error(
+        <span data-testid="outbox-rejection-toast">{rejectionMessage(rejection)}</span>,
+      ),
     }),
     [injected, accountKey, queryClient],
   )

@@ -3,10 +3,18 @@
  *
  * Generates JWTs compatible with the server's AuthGuard test bypass
  * (NODE_ENV=test + TEST_SECRET signing) and seeds test fixtures via API.
+ *
+ * Two sources of flakiness are avoided here:
+ * - The domain reset + test-user upsert run as ONE `prisma db execute`
+ *   invocation instead of a dozen sequential subprocess spawns, which keeps
+ *   the seeding window short and deterministic.
+ * - Every seeding request goes through `apiFetch()` (`Connection: close`) so
+ *   no request can land on a keep-alive socket the server already timed out.
  */
 import * as jwt from 'jsonwebtoken';
 import { execFileSync } from 'child_process';
 import * as path from 'path';
+import { apiFetch } from './api';
 
 const TEST_SECRET = 'grocerun-test-secret-do-not-use-in-production';
 const TEST_DATABASE_URL = 'file:./test.db';
@@ -23,7 +31,7 @@ const PRIMARY_TEST_USER: PlaywrightTestUser = {
   name: 'Playwright Test User',
 };
 
-const SECOND_TEST_USER: PlaywrightTestUser = {
+export const SECOND_TEST_USER: PlaywrightTestUser = {
   userId: 'test-playwright-user-2',
   email: 'test2@playwright.dev',
   name: 'Playwright Test User 2',
@@ -80,16 +88,34 @@ function sqlString(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-function upsertTestUsers(): void {
-  // Use raw SQL via prisma db execute — avoids PrismaClient module resolution issues.
-  // Always use test.db (not server-test.db) — this is the Playwright database.
+/**
+ * Reset all domain data and upsert the two fixed test users in a single SQLite
+ * round-trip. Delete order respects FK constraints: children before parents,
+ * and the implicit Prisma M2M junction (`_HouseholdToUser`) / `Invitation`
+ * before their parent rows.
+ */
+function resetDatabase(): void {
   const sql = `
-INSERT OR IGNORE INTO User (id, email, name)
+DELETE FROM ListItem;
+DELETE FROM List;
+DELETE FROM Item;
+DELETE FROM Section;
+DELETE FROM Store;
+DELETE FROM Invitation;
+DELETE FROM Account;
+DELETE FROM Session;
+DELETE FROM VerificationToken;
+DELETE FROM ProcessedCommand;
+DELETE FROM "_HouseholdToUser";
+DELETE FROM Household;
+DELETE FROM User;
+
+INSERT INTO User (id, email, name)
 VALUES
   (${sqlString(PRIMARY_TEST_USER.userId)}, ${sqlString(PRIMARY_TEST_USER.email)}, ${sqlString(PRIMARY_TEST_USER.name)}),
   (${sqlString(SECOND_TEST_USER.userId)}, ${sqlString(SECOND_TEST_USER.email)}, ${sqlString(SECOND_TEST_USER.name)});
 `;
-  executeSql(sql, 'upsertTestUsers');
+  executeSql(sql, 'resetDatabase');
 }
 
 function addUserToHousehold(householdId: string, userId: string): void {
@@ -101,44 +127,26 @@ VALUES (${sqlString(householdId)}, ${sqlString(userId)});
 }
 
 /**
- * Seed test fixtures (user + household + store + section).
- * Idempotent — safe to call before each run.
+ * Add an existing test user to a household (used by multi-context journeys).
+ * Idempotent.
  */
-function truncateAll(): void {
-  // Delete in reverse dependency order so FK constraints are satisfied.
-  // Cascade relations (Store→Section/Item/List, List→ListItem, Item→ListItem)
-  // would handle some of this, but Prisma's implicit M2M junction
-  // (_HouseholdToUser) and Invitation use Restrict by default — they must
-  // be deleted before their parent rows.
-  const tables = [
-    'ListItem',
-    'List',
-    'Item',
-    'Section',
-    'Store',
-    'Invitation',
-    'Account',
-    'Session',
-    'VerificationToken',
-    '_HouseholdToUser',
-    'Household',
-    'User',
-  ];
-  for (const table of tables) {
-    executeSql(`DELETE FROM ${table};`, `truncation:${table}`);
-  }
+export function addSecondUserToHousehold(householdId: string, userId: string): void {
+  addUserToHousehold(householdId, userId);
 }
 
+/**
+ * Seed test fixtures (users + household + store + section).
+ * Idempotent — safe to call before each run.
+ */
 export async function seedPlaywrightFixtures(baseURL: string): Promise<TestAuth> {
-  truncateAll();
-  upsertTestUsers();
+  resetDatabase();
 
   const token = makePlaywrightToken();
   const secondToken = makePlaywrightToken(SECOND_TEST_USER);
   const authHeader = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
 
   // 1. Create household via API
-  const hhRes = await fetch(`${baseURL}/api/v1/households`, {
+  const hhRes = await apiFetch(`${baseURL}/api/v1/households`, {
     method: 'POST',
     headers: authHeader,
     body: JSON.stringify({ name: 'Playwright Test Household' }),
@@ -155,7 +163,7 @@ export async function seedPlaywrightFixtures(baseURL: string): Promise<TestAuth>
   addUserToHousehold(householdId, SECOND_TEST_USER.userId);
 
   // 2. Create store via API
-  const storeRes = await fetch(`${baseURL}/api/v1/stores`, {
+  const storeRes = await apiFetch(`${baseURL}/api/v1/stores`, {
     method: 'POST',
     headers: authHeader,
     body: JSON.stringify({ name: 'Playwright Test Store', householdId }),
@@ -169,7 +177,7 @@ export async function seedPlaywrightFixtures(baseURL: string): Promise<TestAuth>
   const storeId = store.id;
 
   // 3. Create section via API
-  const sectionRes = await fetch(`${baseURL}/api/v1/sections`, {
+  const sectionRes = await apiFetch(`${baseURL}/api/v1/sections`, {
     method: 'POST',
     headers: authHeader,
     body: JSON.stringify({ name: 'Playwright Test Section', storeId }),

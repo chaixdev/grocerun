@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LOG_DIR="${TMPDIR:-/tmp}/grocerun-e2e-$$"
 SERVER_LOG="$LOG_DIR/server.log"
 WEB_LOG="$LOG_DIR/web.log"
+WEB_BUILD_LOG="$LOG_DIR/web-build.log"
 
 mkdir -p "$LOG_DIR"
 
@@ -27,6 +28,7 @@ cleanup() {
     echo "E2E run failed. Logs:"
     echo "  server: $SERVER_LOG"
     echo "  web:    $WEB_LOG"
+    echo "  build:  $WEB_BUILD_LOG"
   fi
 
   exit "$exit_code"
@@ -70,10 +72,19 @@ SERVER_PID=$!
 
 wait_for_url "server" "http://localhost:3001/health" "$SERVER_LOG" 60
 
-echo "Starting Grocerun web app..."
+# The offline/PWA journeys need the real service worker app shell, which only
+# exists in a production build (`devOptions.enabled: false`). Build once and
+# serve the built app so E2E runs against the same artifact that ships.
+echo "Building Grocerun web app (PWA app shell)..."
 (
   cd "$ROOT_DIR"
-  npm run dev -w grocerun-web
+  npm run build -w grocerun-web
+) >"$WEB_BUILD_LOG" 2>&1 || { echo "Web build failed:"; tail -60 "$WEB_BUILD_LOG"; exit 1; }
+
+echo "Starting Grocerun web app (vite preview)..."
+(
+  cd "$ROOT_DIR"
+  npm run start -w grocerun-web -- --port 3000 --strictPort
 ) >"$WEB_LOG" 2>&1 &
 WEB_PID=$!
 

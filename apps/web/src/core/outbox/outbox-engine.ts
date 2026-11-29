@@ -332,6 +332,12 @@ export function createOutboxEngine(options: OutboxEngineOptions): OutboxEngine {
 
         const remap = command.type === 'ADD_ITEM' ? buildRemap(command, response) : undefined
         await store.completeCommand(command.id, remap)
+        // Once the command leaves the queue its overlay projection stops
+        // applying, so the cached server read must be refreshed or the UI would
+        // snap back to the pre-edit value until the next stale/focus refetch.
+        // A refetch here cannot flicker: any still-queued commands for the list
+        // keep projecting on top of the fresh server data (EC-004).
+        invalidateForCommand(queryClient, command)
         options.onFlushed?.(command)
         processed += 1
       }

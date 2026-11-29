@@ -10,7 +10,7 @@
 
 | ID | Title | Status | Priority | Spec / Notes |
 |---|---|---|---|---|
-| **GROCERUN-65B** | Make household access revocation durable for offline clients (Stage B) | **Ready Next** | high | Stage A contract documented in [`docs/technical-design/rxdb-sync-protocol.md`](../docs/technical-design/rxdb-sync-protocol.md). Unblocked by `GROCERUN-62`. Draft spec: [`specs/20261123-grocerun-65b-durable-revocation-teardown/spec.md`](./20261123-grocerun-65b-durable-revocation-teardown/spec.md) *(ungrilled)*. |
+| **GROCERUN-65B** | Make household access revocation durable for offline clients (Stage B) | **Superseded** | high | Superseded by [`specs/20261123-tanstack-query-outbox-pivot/`](./20261123-tanstack-query-outbox-pivot/spec.md) (`AC-009`: `HOUSEHOLD_REMOVED` SSE purge + `HOUSEHOLD_ACCESS_REVOKED` outbox purge + server enforcement). |
 | **GROCERUN-61** | SSE sync regression tests (collection routing, skip self-notify, access memoization) | **Implemented / Closeout** | medium | Code and regression specs landed (`sse-broadcast.spec.ts`, `sse-notify.spec.ts`, `sync.service.spec.ts`, `sync-stream.test.ts`); awaiting only final closeout/verification if desired. |
 
 ---
@@ -27,17 +27,9 @@
 
 ---
 
-## 3. Architecture Simplification Programme (Remaining Sequence)
+## 3. Architecture Simplification Programme (Superseded by TanStack Query + Outbox Pivot)
 
-**Recommended execution order:**
-1. **`GROCERUN-65B`** (Ready Next — prerequisite for `GROCERUN-48` and `GROCERUN-14`)
-2. **`GROCERUN-71`** (Server sync collection policy consolidation — prerequisite for `GROCERUN-70`, `GROCERUN-72`, `GROCERUN-48`)
-3. **`GROCERUN-70`** (Retire duplicate REST item mutations) & **`GROCERUN-72`** (Standardize REST-to-RxDB pull convergence)
-4. **`GROCERUN-73`** (Replication-safe trip completion — depends on `GROCERUN-70`, `GROCERUN-72`)
-5. **`GROCERUN-48`** (Simplify SSE transport & foreground-only `EventSource` — depends on `GROCERUN-65B`, `GROCERUN-71`)
-6. **`GROCERUN-67`** (Local-first & multi-user Playwright acceptance matrix — final gate for programme)
-
-*(`GROCERUN-66` was subsumed by the SDDLC `docs/` + `specs/` cutover in `20261123-adopt-sddlc-workflow`, leaving only post-`GROCERUN-67` incremental promotions via Step 5 `docs-promote`.)*
+> **Superseded (`2026-11-29`):** `GROCERUN-65B`, `GROCERUN-70`, `GROCERUN-71`, `GROCERUN-72`, `GROCERUN-73`, and `GROCERUN-48` were superseded by [`specs/20261123-tanstack-query-outbox-pivot/`](./20261123-tanstack-query-outbox-pivot/spec.md), which retired RxDB and server pull/push sync in favor of persisted TanStack Query v5 + FIFO command outbox + foreground-only SSE + `vite-plugin-pwa`. `GROCERUN-67`'s acceptance matrix is largely satisfied by the new Playwright offline/revocation/account-switch journeys (keep open only if additional multi-tab soak coverage is desired).
 
 ### GROCERUN-71 — Consolidate server sync collection policy
 - **State:** Backlog | **Priority:** high
@@ -79,7 +71,7 @@
 - **GROCERUN-55** *(Backlog, medium, S)* — `app.enableShutdownHooks()` + `AbortSignal.timeout(5_000)` on OIDC metadata fetch.
 - **GROCERUN-56** *(Backlog, low, L)* — CI enforcement for `deleted: false`, paginated `@Get()` DTOs, web `no-explicit-any`, and ops runbook.
 - **GROCERUN-57** *(Backlog, medium)* — Design Postgres backup/restore procedure (`pg_dump` / RDS) before ever enabling Postgres.
-- **GROCERUN-60** *(Backlog, low)* — Periodic tombstone cleanup job (`deleted = true` older than 15d window) + orphaned `photoUrl` storage cleanup. Depends on `GROCERUN-53`.
+- **GROCERUN-60** *(Superseded — RxDB tombstone cleanup retired by [`20261123-tanstack-query-outbox-pivot`](./20261123-tanstack-query-outbox-pivot/spec.md); orphaned `photoUrl` cleanup deferred to `GROCERUN-53`)* — Periodic tombstone cleanup job (`deleted = true` older than 15d window) + orphaned `photoUrl` storage cleanup. Depends on `GROCERUN-53`.
 - **GROCERUN-40** *(Backlog, medium, M)* — Analyze and split Vite >500 kB production bundle chunks.
 - **GROCERUN-42** *(Backlog, medium, S)* — Audit Prisma/NestJS transitive `npm audit` findings.
 - **GROCERUN-43** *(Backlog, medium, S)* — Eliminate 25 web `no-explicit-any` warnings and promote rule to `error`.

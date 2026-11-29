@@ -8,6 +8,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { seedPlaywrightFixtures } from '../helpers/test-auth';
+import { apiFetch } from '../helpers/api';
 
 const API_BASE = 'http://localhost:3001/api/v1';
 
@@ -25,7 +26,7 @@ async function seedShoppingList(
 
   // Create list with unique name so server never returns an existing one
   const name = `pw-test-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const listRes = await fetch(`${API_BASE}/lists`, {
+  const listRes = await apiFetch(`${API_BASE}/lists`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ storeId, name }),
@@ -36,7 +37,7 @@ async function seedShoppingList(
 
   for (const itemName of items) {
     // Each test uses unique item names to avoid 409 collisions
-    const addRes = await fetch(`${API_BASE}/lists/items/add`, {
+    const addRes = await apiFetch(`${API_BASE}/lists/items/add`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ listId, name: itemName, sectionId }),

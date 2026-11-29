@@ -8,6 +8,7 @@
  */
 import { test, expect } from '@playwright/test';
 import { seedPlaywrightFixtures } from '../helpers/test-auth';
+import { apiFetch } from '../helpers/api';
 
 const API_BASE = 'http://localhost:3001/api/v1';
 
@@ -17,7 +18,7 @@ async function createListViaApi(
   storeId: string,
 ): Promise<string> {
   const name = `pw-test-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const res = await fetch(`${API_BASE}/lists`, {
+  const res = await apiFetch(`${API_BASE}/lists`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
