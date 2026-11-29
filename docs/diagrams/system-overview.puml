@@ -1,32 +1,39 @@
 @startuml
-' Reflects: apps/web/src/routes/__root.tsx, apps/web/src/core/rxdb/database.ts, apps/server/src/app.module.ts, apps/server/src/main.ts, Dockerfile
+' Reflects: apps/web/src/routes/__root.tsx, apps/web/src/core/query/, apps/web/src/core/outbox/, apps/web/src/core/sse/, apps/web/src/core/pwa/, apps/web/vite.config.ts, apps/server/src/app.module.ts, apps/server/src/main.ts, Dockerfile
 left to right direction
 
 actor "Shopper\n(Mobile / Desktop Browser)" as User
 
-node "Browser SPA (Vite 6 + React 19)" {
+node "Browser SPA (Vite 6 + React 19 + PWA)" {
   component "TanStack Router & Features" as SPA
-  database "RxDB 16 + Dexie\n(grocerun-{accountKey}-v9\nIndexedDB)" as RxDB
+  component "TanStack Query v5\n(IndexedDB persisted,\naccount-scoped)" as TQ
+  component "FIFO Command Outbox\n(item / listItem intents)" as Outbox
+  component "Workbox SW\n(app-shell cache)" as SW
   component "oidc-spa Client\n(core/auth)" as WebAuth
 }
 
 node "Single Production Container (NestJS 11)" {
   component "Static SPA + /api/v1/*" as API
   component "AuthGuard (oidc-spa/server\nJWKS validation)" as Guard
-  component "Sync & SSE Broadcast" as Sync
+  component "REST domain services\n+ IdempotencyService" as Domain
+  component "SSE Broadcast\n/api/v1/sync/stream" as SSE
   database "SQLite\n(/app/data/prod.db via Prisma 7)" as SQLite
 }
 
 cloud "OIDC Provider\n(Google / Authentik / PKCE)" as OIDC
 
 User --> SPA
-SPA --> RxDB : local reactive reads\n& optimistic item/listItem writes
-SPA --> API : REST mutations\n(Bearer JWT)
-RxDB --> Sync : pull (6) / push (2)\n& SSE /sync/stream
+SPA --> TQ : cached reads\n(offlineFirst)
+SPA --> Outbox : offline item / listItem edits
+Outbox --> API : sequential replay\n(Bearer JWT + Idempotency-Key)
+TQ --> API : GET / refetch
+SW --> SPA : cold offline boot\n(precache /config.js SWR)
 SPA --> WebAuth
 WebAuth --> OIDC : OIDC Auth Code + PKCE
 API --> Guard
 Guard --> OIDC : JWKS discovery
-API --> SQLite : Prisma ORM
-Sync --> SQLite
+API --> Domain
+Domain --> SQLite : Prisma $transaction
+Domain --> SSE : notifyChanged
+SSE --> TQ : SYNC_CHANGED\n(visible tab only)
 @enduml

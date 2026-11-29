@@ -338,7 +338,7 @@ revokeInvitation(userId: string, invitationId: string): Promise<{ success: boole
 |----------|-------|
 | [`soft-delete-cascade.md`](./soft-delete-cascade.md) | Household soft-delete mechanics — explains why invitation cleanup does not happen on delete |
 | [`dto-api-validation.md`](./dto-api-validation.md) | Zod validation pipeline used by all invitation DTOs |
-| [`rxdb-sync-protocol.md`](./rxdb-sync-protocol.md) | SSE broadcast mechanism triggered by `joinHousehold` |
+| [`sse-resync-broadcast.md`](./sse-resync-broadcast.md) | SSE broadcast mechanism triggered by `joinHousehold` |
 | `apps/_shared/dtos/src/index.ts` (lines 140-156) | Shared Zod schemas for invitation DTOs |
 | `apps/server/prisma/schema.prisma` (lines 189-209) | Invitation model and InvitationStatus enum |
 | `apps/server/src/invitations/invitations.service.ts` | Full service implementation |

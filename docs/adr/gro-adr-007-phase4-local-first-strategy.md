@@ -1,9 +1,11 @@
 # GRO-ADR-007: Phase 4 Local-First Strategy
 
-**Status:** Accepted  
+**Status:** Superseded by [GRO-ADR-011](./gro-adr-011-tanstack-query-outbox-pwa.md)  
 **Date:** 2026-03-23  
 **Deciders:** Development Team  
 **Context:** Phase 4 — RxDB Local-First Migration
+
+> **Superseded by:** [GRO-ADR-011](./gro-adr-011-tanstack-query-outbox-pwa.md) (2026-11-23). The RxDB replica, push/pull sync, checkpoint pagination, and tombstone retention window were replaced by a persisted TanStack Query cache, a FIFO command outbox with server-side idempotency, foreground-only SSE invalidation, and a Workbox app shell. Soft-delete and the server-authoritative operation split below remain in force; the client replication mechanics do not.
 
 ---
 

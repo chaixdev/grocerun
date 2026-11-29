@@ -23,7 +23,7 @@ Each store defines ordered aisle sections matching the shopper's walk-through pa
 1. Given a household member adds, renames, or reorders sections within a store, when persisted, then sections maintain their explicit `order` sequence and list items group under them accordingly.
 2. Given a section is deleted, when completed, then items previously assigned to that section retain their catalog membership with their section cleared (`null`) rather than being deleted.
 
-**Source:** `apps/server/src/sections/sections.service.ts`, `apps/web/src/routes/stores_.$storeId.tsx`, `apps/server/test/sync/section-sync.spec.ts`
+**Source:** `apps/server/src/sections/sections.service.ts`, `apps/web/src/routes/stores_.$storeId.tsx`, `apps/server/test/smoke/soft-delete.spec.ts`, `apps/server/test/auth/household-access.spec.ts`
 
 ## GRO-FR-007: Store-Scoped Item Catalog
 
@@ -35,4 +35,4 @@ Each store maintains an independent catalog of items with section assignment, de
 2. Given an item with the same name exists in two different stores, when updated in one store, then the other store's item section, unit, and purchase history remain independent.
 3. Given an item was previously soft-deleted in a store, when added again by name, then the existing catalog identity is restored rather than creating a duplicate.
 
-**Source:** `apps/server/src/items/items.service.ts`, `apps/server/src/sync/collections/item-sync.ts`, `apps/server/test/sync/item-push.spec.ts`, `apps/server/test/sync/unique-constraint-regression.spec.ts`
+**Source:** `apps/server/src/items/items.service.ts`, `apps/server/src/lists/lists.service.ts`, `apps/server/test/items/store-catalog.spec.ts`, `apps/server/test/lists/client-ids.spec.ts`

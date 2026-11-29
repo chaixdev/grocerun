@@ -4,5 +4,5 @@ Binding constraints that designs must satisfy: non-functional requirements, stor
 
 ## Constraints
 
-- [Local-First and Sync Constraints](./local-first-and-sync.md): Authoritative collection split, SQLite single-writer bounds, 15-day tombstone window, and account-scoped IndexedDB isolation.
+- [Local-First and Sync Constraints](./local-first-and-sync.md): Single REST authority, 5-command offline scope, 30-day persisted query cache, 7-day `ProcessedCommand` idempotency, foreground-only SSE, and account-scoped IndexedDB isolation.
 - [Auth and Deployment Constraints](./auth-and-deployment.md): Pure-SPA OIDC trade-offs, SSE query-token exception, single-container Docker packaging, and CI vs. local E2E boundaries.

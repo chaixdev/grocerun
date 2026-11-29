@@ -11,7 +11,7 @@
 - **DOM-04** `List.status` has three valid states: `PLANNING`, `SHOPPING`, and `COMPLETED`.
 - **DOM-05** At most **one active (`PLANNING` or `SHOPPING`) list** may exist per `Store` at a time (`createList` returns the existing active list if present).
 - **DOM-06** Collaborative shopping (`GROCERUN-64`): there is **no** exclusive shopper lock (`assignedTo` does not exist). Any household member can edit items or transition `PLANNING → SHOPPING` (idempotent if already `SHOPPING`), `SHOPPING → PLANNING` (`cancelShopping`), or `PLANNING|SHOPPING → COMPLETED` (`completeList`).
-- **DOM-07** `COMPLETED` is a terminal immutable state: once completed, no list or `ListItem` mutations are permitted via REST (`400`) or RxDB sync (`LIST_COMPLETED` tombstone conflict). `completeList` atomically updates `Item.purchaseCount` and `lastPurchased` for checked items inside a single `$transaction` and is idempotent.
+- **DOM-07** `COMPLETED` is a terminal immutable state: once completed, no list or `ListItem` mutation is permitted — the server returns `400` with `code: 'LIST_COMPLETED'` and the client's `OutboxEngine` drops the queued command with a rejection toast. `completeList` atomically updates `Item.purchaseCount` and `lastPurchased` for checked items inside a single `$transaction` and is idempotent.
 
 ## Invitations
 

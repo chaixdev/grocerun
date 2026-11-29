@@ -16,7 +16,7 @@
 - **DATA-09** Schema changes require a new kebab-case Prisma migration (`npx prisma migrate dev --name <desc>` in `apps/server`); never edit committed migrations.
 - **DATA-10** Prefer `String` columns with Zod validation for new domain status/category fields (`ListStatus` and `InvitationStatus` already exist as native Prisma `enum`s in `apps/server/prisma/schema.prisma:122,204` — avoid adding new native Prisma enums on SQLite).
 
-## RxDB Client Storage
+## Client-Side Persistence
 
-- **DATA-11** Generate all local-first document IDs client-side via `newLocalId()` (`cuid2`); never wait on server-issued IDs for local writes.
-- **DATA-12** Keep RxDB schemas in `apps/web/src/core/rxdb/schema.ts` aligned with `@grocerun/dto` and increment schema version + migration strategy whenever persisted RxDB document shape changes.
+- **DATA-11** Generate offline command IDs and client `itemId`/`listItemId` values client-side (`crypto.randomUUID()` / `newLocalId()`) before enqueueing; never wait for server-issued IDs. Send them on `ADD_ITEM` and remap to canonical server IDs from the response.
+- **DATA-12** Keep client persistence account-scoped: the query cache store is `grocerun-tq-cache-{accountKey}` and the outbox store is `grocerun-outbox-{accountKey}-v1`. Any new persisted client cache/queue must key on the OIDC `sub` and be cleared on logout, account switch, or revocation. Never reintroduce RxDB/Dexie collections or a client database replica.

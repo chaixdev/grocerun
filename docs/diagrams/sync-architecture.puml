@@ -1,33 +1,43 @@
 @startuml
-' Reflects: apps/web/src/core/rxdb/database.ts, apps/server/src/sync/sync.service.ts, apps/server/src/shared/sse-sync-broadcast.service.ts
+' Reflects: apps/web/src/routes/__root.tsx, apps/web/src/core/{query,outbox,sse,pwa}/, apps/web/vite.config.ts, apps/server/src/sync/sync.controller.ts, apps/server/src/shared/idempotency.service.ts, apps/server/prisma/schema.prisma
 left to right direction
 
-package "Browser (RxDB + REST)" {
-  [useRxQuery] as Query
-  [useRxMutation\n(item, listItem)] as RxMut
-  [useMutation REST\n(household, store, section, list)] as RestMut
-  database "IndexedDB\n(6 Collections)" as LocalDB
-  [EventSource\n(/api/v1/sync/stream)] as SSEClient
+package "Browser (Vite SPA + PWA)" {
+  [Feature hooks & UI\nuseQuery / outbox mutations] as UI
+  [Pure select overlay\napplyOutboxOverlay] as Overlay
+  [TanStack Query cache\naccount-scoped, offlineFirst] as TQ
+  database "IndexedDB\ngrocerun-tq-cache-{accountKey}" as TQDB
+  [FIFO command outbox\n5 item/listItem intents] as Outbox
+  database "IndexedDB\ngrocerun-outbox-{accountKey}-v1" as OutboxDB
+  [Outbox flusher\n1-by-1 + Idempotency-Key\nWeb Locks dedup] as Flusher
+  [Foreground SSE client\nvisible-only, 20s watchdog] as SSEClient
+  [Workbox service worker\nprecache shell, SWR /config.js\nNetworkOnly /api/*] as SW
 }
 
-package "NestJS Server" {
-  [REST Controllers] as RestCtrl
-  [SyncController\n(pull / push / stream)] as SyncCtrl
-  [SyncService\n(push -> item/listItem only)] as SyncSvc
-  [SseSyncBroadcastService\n+ SseBroadcastService] as Broadcaster
+package "NestJS Server (single container)" {
+  [Domain REST controllers\nLists, Items, Stores,\nHouseholds, Invitations] as RestCtrl
+  [IdempotencyService\nProcessedCommand (userId, key)\n7d lazy prune] as Idemp
+  [SseBroadcastService\nGET /api/v1/sync/stream] as Broadcaster
   database "SQLite\n(Prisma)" as ServerDB
 }
 
-Query <-- LocalDB : reactive reads
-RxMut --> LocalDB : optimistic local write\n(cuid2 ID)
-LocalDB --> SyncCtrl : push (item, listItem)
-SyncCtrl --> SyncSvc
-SyncSvc --> ServerDB : validate access,\nlist != COMPLETED,\nserver updatedAt
-SyncSvc --> LocalDB : conflict docs /\ntombstones
-RestMut --> RestCtrl : Bearer JWT
-RestCtrl --> ServerDB : $transaction +\nCascadeSoftDelete
-RestCtrl --> Broadcaster
-SyncSvc --> Broadcaster
-Broadcaster --> SSEClient : SYNC_CHANGED(collections)\n/ HOUSEHOLD_REMOVED
-SSEClient --> LocalDB : trigger scoped pull\n(updatedAt, id)
+UI --> TQ : useQuery (select = Overlay)
+TQ <--> TQDB : hydrate / persist
+UI --> Outbox : enqueue offline item intent
+Outbox <--> OutboxDB : persisted FIFO array
+Outbox --> Overlay : pending slice
+Flusher --> RestCtrl : sequential POST / PATCH / DELETE\nBearer JWT + Idempotency-Key
+RestCtrl --> Idemp : $transaction check / save 2xx
+Idemp --> ServerDB
+RestCtrl --> ServerDB : access checks + soft-delete
+RestCtrl --> Broadcaster : notifyChanged /\nnotifyHouseholdRemoved
+Broadcaster --> SSEClient : SYNC_CHANGED / HOUSEHOLD_REMOVED\n+ 15s HEARTBEAT
+SSEClient --> TQ : invalidateQueries / removeQueries
+SSEClient --> Outbox : purge on HOUSEHOLD_REMOVED
+SW --> UI : offline app-shell boot
+
+note bottom of RestCtrl
+  No collection pull/push endpoints remain.
+  Every write is one REST transaction.
+end note
 @enduml

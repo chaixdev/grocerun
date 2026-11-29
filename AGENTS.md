@@ -42,7 +42,7 @@ npm run e2e:run -w e2e           # Playwright E2E journeys (local-only; requires
 ```text
 grocerun/
 ├── apps/
-│   ├── web/              # Vite 6 + React 19 + TanStack Router + RxDB/Dexie SPA (:3000)
+│   ├── web/              # Vite 6 + React 19 + TanStack Router + TanStack Query v5 + FIFO Outbox + PWA SPA (:3000)
 │   ├── server/           # NestJS 11 + Prisma 7 + SQLite API + SSE (:3001)
 │   ├── e2e/              # Playwright E2E journeys
 │   └── _shared/dtos/     # Shared Zod schemas (@grocerun/dto)
@@ -58,5 +58,5 @@ grocerun/
 - Monorepo boundary: runnable apps never import from each other (shared contracts live in `apps/_shared/dtos/` as `@grocerun/dto`).
 - All API boundaries validate with Zod; `strict: true` in every `tsconfig.json`.
 - Soft-delete on domain models (`Household`, `Store`, `Section`, `Item`, `List`, `ListItem`) — Prisma queries filter `deleted: false` (`Invitation` uses status lifecycle instead).
-- Auth: OIDC via `oidc-spa` (`@/core/auth` facade on web; `AuthGuard` + JWKS on server); Bearer tokens in memory with bounded mobile restoration cache.
-- Local-first: UI reads from RxDB (`grocerun-{accountKey}-v9`); `item` and `listItem` push/pull via RxDB sync; `household`, `store`, `section`, `list` mutate via REST and pull via RxDB + SSE resync.
+- Auth: OIDC via `oidc-spa` (`@/core/auth` facade on web; `AuthGuard` + JWKS on server); Bearer tokens in memory with bounded mobile restoration cache and a durable cached identity for offline cold boot.
+- Local-first: reads come from a persisted, account-scoped TanStack Query v5 cache (`grocerun-tq-cache-{accountKey}`, 30d max age); offline `Item`/`ListItem` edits queue in a per-account FIFO outbox (`grocerun-outbox-{accountKey}-v1`) replayed one-by-one with `Idempotency-Key`. Only `ADD_ITEM`, `TOGGLE_ITEM`, `UPDATE_QUANTITY`, `REMOVE_ITEM`, `UPDATE_ITEM` are offline-capable; list lifecycle and administrative mutations stay online-only. Multi-device convergence uses foreground-only SSE (`GET /api/v1/sync/stream`) → `invalidateQueries`, and a Workbox shell (`/config.js` SWR, `/api/*` NetworkOnly) enables offline cold reloads.

@@ -15,7 +15,7 @@ This design ensures that:
 
 ### In Scope
 
-- All 25 shared Zod schemas (22 REST request/query/param DTOs + 3 sync schemas) across Lists, Sections, Stores, Households, Invitations, Items, Users, and Sync.
+- All 22 shared Zod schemas (REST request/query/param DTOs) across Lists, Sections, Stores, Households, Invitations, Items, and Users.
 - Query-parameter validation for `SearchItemsDto` and `GetTopItemsDto`.
 - The shared schema definition pattern (`z.object` → `z.infer`).
 - The server-side `createZodDto(Schema)` wrapper for NestJS integration.
@@ -158,8 +158,7 @@ package "Server (NestJS Server)" {
 }
 package "Web (Web App)" {
   [Import types from @grocerun/dto] as G
-  [API client uses types for request bodies] as H
-  [RxDB document shapes reference types] as I
+  [API client + outbox commands use types for request bodies] as H
 }
 A --> B : z.infer
 A --> C : import
@@ -168,7 +167,6 @@ D --> E : validates
 E --> F : receives typed DTO
 B --> G : npm package
 G --> H
-G --> I
 @enduml
 ```
 
@@ -184,7 +182,7 @@ G --> I
 
 ### Shared Schemas (`apps/_shared/dtos/src/index.ts`)
 
-All 25 shared schemas are exported from a single barrel file (`apps/_shared/dtos/src/index.ts`). Each schema is a `z.ZodObject` (or sync schema) and its inferred type is a named export:
+All 22 shared schemas are exported from a single barrel file (`apps/_shared/dtos/src/index.ts`). Each schema is a `z.ZodObject` and its inferred type is a named export:
 
 ```typescript
 // apps/_shared/dtos/src/index.ts:3-8
@@ -205,7 +203,7 @@ Each domain folder in `apps/server/src/` has a `dto/` subdirectory with classes 
 |------|---------|----------------|
 | `lists/dto/create-list.dto.ts` | `CreateListDto` | — |
 | `lists/dto/add-item.dto.ts` | `AddItemDto` | — (path param `listId` is in body for this endpoint) |
-| `lists/dto/manage-items.dto.ts` | `ToggleItemDto`, `UpdateQuantityDto`, `RemoveItemDto`, `ListIdDto` | — |
+| `lists/dto/manage-items.dto.ts` | `ToggleItemDto`, `UpdateQuantityDto` | — |
 | `sections/dto/section.dto.ts` | `CreateSectionDto`, `UpdateSectionDto`, `ReorderSectionsDto` | `UpdateSectionDto.omit({ id: true })`, `ReorderSectionsDto.omit({ storeId: true })` |
 | `stores/dto/store.dto.ts` | `CreateStoreDto`, `UpdateStoreDto` | — |
 | `households/dto/household.dto.ts` | `CreateHouseholdDto`, `UpdateHouseholdDto`, `RemoveMemberParamsDto` | — |
@@ -232,7 +230,7 @@ import type { CreateListDto, AddItemDto } from '@grocerun/dto';
 
 These types are used for:
 - API client request bodies.
-- RxDB document schema reference types.
+- Outbox command payload types.
 - Frontend hook parameter types.
 
 ## Failure Modes
@@ -360,7 +358,7 @@ When adding a new endpoint:
 
 | Document | Location | Relevance |
 |----------|----------|-----------|
-| Shared DTO schemas | `apps/_shared/dtos/src/index.ts` | All 25 Zod schemas and inferred types |
+| Shared DTO schemas | `apps/_shared/dtos/src/index.ts` | All 22 Zod schemas and inferred types |
 | Coding standards (`API-01`–`API-03`) | [`rest-api-dtos.md`](../../.opencode/skills/coding-standards/rest-api-dtos.md) | All API boundaries have Zod validation |
 | NestJS `main.ts` global pipe | `apps/server/src/main.ts:35` | `app.useGlobalPipes(new ZodValidationPipe())` |
 | Lists controller (usage example) | `apps/server/src/lists/lists.controller.ts` | `@Body() dto: CreateListDto` pattern |

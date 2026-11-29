@@ -123,6 +123,26 @@ Open `/settings` from the bottom nav or sidebar.
 | Profile | Update display name and avatar URL |
 | Appearance | Toggle between Light, Dark, and System theme |
 | Households | Create, join, or leave households |
+| Local data | **Clear local cache & resync** — wipe this device's saved copy of your data and download fresh state from the server |
+
+## Offline shopping
+
+Grocerun keeps working when your store has no signal. Lists you opened while
+online stay readable, and shopping-mode item edits (checking items off,
+adjusting quantities, adding or removing items, editing item details) are saved
+on your device immediately.
+
+- While changes are waiting to reach the server, a small **"N changes pending"**
+  pill appears in the app. It disappears once everything has synced.
+- Your edits survive closing the app or reloading the page while offline, and
+  replay automatically when your connection returns.
+- If you tap **Log Out** while changes are still pending, Grocerun asks you to
+  confirm first, because logging out permanently discards that unsynced work.
+- If you ever want a clean slate, open **Settings → Local data** and tap
+  **Clear local cache & resync**. This removes this device's saved data and
+  pending edits, then downloads fresh state from the server.
+- Starting, cancelling, or completing a shopping trip still needs a connection.
+  Completing a trip first uploads any pending item changes so nothing is lost.
 
 ## Mobile navigation
 
@@ -132,15 +152,9 @@ On phones, a bottom tab bar lets you switch between:
 |---|---|
 | Lists | `/lists` — your active shopping lists |
 | Stores | `/stores` — manage stores and sections |
-| Settings | `/settings` — profile, theme, households |
+| Settings | `/settings` — profile, theme, households, local data |
 
 On desktop, the same navigation appears as a collapsible sidebar.
-
-### Offline shopping
-
-Shopping-mode item edits (checking items off, adjusting quantities, adding or
-removing items) persist locally in your browser via IndexedDB even when store
-signal drops, and sync automatically once connectivity returns.
 
 ## Coming later
 
@@ -149,4 +163,4 @@ planned for future releases.
 
 ---
 
-**Last Updated:** November 23, 2026
+**Last Updated:** November 30, 2026

@@ -120,4 +120,10 @@ Store ||--o{ List
 Section |o--o{ Item
 List ||--o{ ListItem
 Item ||--o{ ListItem
+
+note bottom of ListItem
+  ProcessedCommand (userId, key) is a server-side
+  idempotency ledger, not a domain relation.
+  Retained 7 days; intentionally no Prisma FK to User.
+end note
 @enduml

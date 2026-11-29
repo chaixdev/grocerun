@@ -4,7 +4,7 @@
 
 - **STR-01** Runnable apps (`apps/web`, `apps/server`, `apps/e2e`) must never import from each other (`../../server/...`). Cross-app schemas and types live strictly in `apps/_shared/dtos/` imported via `@grocerun/dto`.
 - **STR-02** Cross-cutting server helpers (`AccessService`, `CascadeSoftDelete`, `SseSyncBroadcastService`, `sync-change.ts`) live in `apps/server/src/shared/` (`SharedModule`), never duplicated or imported laterally across feature modules.
-- **STR-03** Cross-feature frontend utilities (`auth`, `rxdb`, `lib`, `config`, `diagnostics`) live in `apps/web/src/core/`, not buried inside `features/`.
+- **STR-03** Cross-feature frontend utilities (`auth`, `query`, `outbox`, `sse`, `pwa`, `lib`, `config`, `diagnostics`) live in `apps/web/src/core/`, not buried inside `features/`.
 - **STR-04** Never bypass path aliases (`@/*` in `web`, `@grocerun/dto` across apps) with deep relative imports into another package's `src/`.
 
 ## TypeScript, Lint & Static Gates

@@ -4,12 +4,13 @@
 
 - **UI-01** Organize UI by feature domain (`apps/web/src/features/<domain>/{components,hooks,index.ts}`), shared primitives in `components/ui/`, cross-app utilities in `core/`, and file-based routes in `routes/`.
 - **UI-02** Choose the right data/mutation hook:
-  - `useRxQuery` for reactive IndexedDB reads.
-  - `useRxMutation` for local-first shopping mutations (`item`, `listItem`).
-  - `useMutation` (`@/core/lib/api`) for server-authoritative REST mutations (`household`, `store`, `section`, `list` lifecycle, invitations).
-  - Never add React Query / TanStack Query or mix dual caches for the same entity.
+  - `useQuery` (`@tanstack/react-query`) for server reads through `@/core/lib/api`; keys must come from `queryKeys`.
+  - `useQuery` + `applyOutboxOverlay` / `applyCatalogOverlay` for lists, list items, and catalogs that have pending offline edits.
+  - `useMutation` + `useEnqueueCommand` for the five offline-capable `Item`/`ListItem` commands.
+  - `useMutation` + `requireOnline()` (`@/core/query`) for online-only lifecycle and administrative writes (`household`, `store`, `section`, `list` lifecycle, invitations).
+  - Never read from IndexedDB directly and never write optimistic server data into the query cache.
 - **UI-03** Never call `fetch` or `api.*` directly inside JSX components — encapsulate calls in feature hooks.
-- **UI-04** Never mutate RxDB collections directly inside components (`db.listItems.insert(...)`); always go through `useRxMutation` or a dedicated hook with error handling.
+- **UI-04** Never mutate persistence directly inside components (outbox store, IndexedDB, `queryClient.setQueryData` for pending edits); always go through a feature hook or the outbox engine with error handling.
 
 ## Forms, Styling & Mobile Ergonomics
 

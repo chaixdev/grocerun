@@ -37,7 +37,7 @@ Non-owner members can leave a household and immediately lose access to its store
 1. Given a non-owner member leaves a household, when the action succeeds, then their membership is removed and the household's stores, items, and lists disappear from their view.
 2. Given a user's household membership is removed while signed in on another client, when the revocation event arrives, then local cached data for that household is cleared from that client.
 
-**Source:** `apps/server/src/households/households.service.ts`, `apps/web/src/core/rxdb/household-cleanup.ts`
+**Source:** `apps/server/src/households/households.service.ts`, `apps/web/src/core/query/query-keys.ts`, `apps/web/src/core/outbox/outbox-engine.ts`
 
 ## GRO-FR-004: Cross-Household Access Isolation
 

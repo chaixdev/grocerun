@@ -22,7 +22,7 @@ In `PLANNING` state, household members prepare a list by adding, adjusting, and 
 1. Given a list in `PLANNING` or `SHOPPING` state, when a member adds an item, adjusts `quantity`/`unit`, or removes an item, then the change takes effect immediately in the UI and syncs across household members.
 2. Given a user adds an item that already exists on the active list, when confirmed, then duplicate `ListItem` rows are prevented and the existing row is reconciled/restored.
 
-**Source:** `apps/web/src/features/lists/hooks/useLists.ts`, `apps/server/src/sync/collections/list-item-sync.ts`, `apps/server/test/sync/listitem-push.spec.ts`
+**Source:** `apps/web/src/features/lists/hooks/useLists.ts`, `apps/server/src/lists/lists.service.ts`, `apps/server/test/lists/error-codes.spec.ts`
 
 ## GRO-FR-010: Collaborative Shopping Mode Lifecycle
 
@@ -43,9 +43,9 @@ Completing a trip records item purchase stats and freezes the completed list aga
 **Acceptance criteria**
 
 1. Given a `PLANNING` or `SHOPPING` list, when a member completes the trip, then the list transitions to `COMPLETED`, each checked item increments its catalog `Item.purchaseCount` and updates `lastPurchased` atomically, and repeating completion is idempotent.
-2. Given a `COMPLETED` list, when any user attempts to mutate the list or push `ListItem` edits, then REST rejects with `400` and sync returns a `LIST_COMPLETED` tombstone conflict.
+2. Given a `COMPLETED` list, when any user attempts to mutate the list or a queued `ListItem` edit reaches the server, then the server returns `400` with `code: 'LIST_COMPLETED'` and the outbox drops the edit with a rejection toast.
 
-**Source:** `apps/server/src/lists/lists.service.ts`, `apps/server/src/sync/collections/list-item-sync.ts`, `apps/server/test/lists/state-machine.spec.ts`
+**Source:** `apps/server/src/lists/lists.service.ts`, `apps/server/test/lists/error-codes.spec.ts`, `apps/server/test/lists/state-machine.spec.ts`
 
 ## GRO-FR-012: Offline Local-First Edits and Account Isolation
 
@@ -56,4 +56,4 @@ Shopping-mode item edits work locally without connectivity and never leak betwee
 1. Given an authenticated user has synced a store and list locally, when connectivity drops during shopping, then item check-offs, quantity changes, additions, and removals persist locally in IndexedDB and sync automatically once connectivity returns.
 2. Given User A signs out and User B signs in on the same browser, when the app initializes for User B, then User A's local IndexedDB database is torn down/isolated and User B sees only User B's household data.
 
-**Source:** `apps/web/src/core/rxdb/database.ts`, `apps/web/src/core/rxdb/__tests__/account-scoping.test.ts`, `apps/e2e/tests/account-switch.spec.ts`, [`offline-persistence.md`](../technical-design/offline-persistence.md)
+**Source:** `apps/web/src/core/query/persister.ts`, `apps/web/src/core/outbox/outbox-engine.ts`, `apps/e2e/tests/account-switch.spec.ts`, `apps/e2e/tests/offline-outbox.spec.ts`, [`offline-persistence.md`](../technical-design/offline-persistence.md)

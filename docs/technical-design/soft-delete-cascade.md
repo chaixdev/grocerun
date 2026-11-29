@@ -5,9 +5,9 @@
 All six domain models in Grocerun (Household, Store, Section, Item, List, ListItem)
 use a **soft-delete** pattern: rows are never physically removed from the database. Instead,
 each row carries a `deleted` boolean and a `deletedAt` timestamp. This design preserves
-referential integrity across sync boundaries, avoids orphaned client-side documents, and
-enables safe offline-first semantics — a deleted row can be restored by setting
-`deleted` back to `false` without losing its original ID or relationships.
+referential integrity across REST responses and cached client queries, avoids orphaned
+cached entries, and enables safe offline-first semantics — a deleted row can be restored
+by setting `deleted` back to `false` without losing its original ID or relationships.
 
 When a parent entity is deleted (Store or Household), all dependent entities must be
 soft-deleted in child-first order to avoid foreign-key constraint violations. The
@@ -20,11 +20,11 @@ order and are always called inside a Prisma `$transaction`.
 
 - The two cascade soft-delete functions: `cascadeSoftDeleteStore` and
   `cascadeSoftDeleteHousehold` — their order, transaction requirement, and call sites.
-- The **restore-on-create** pattern used in both REST (`lists.service.ts`) and sync
-  (`item-sync.ts`, `list-item-sync.ts`) — soft-deleted rows are resurrected rather than
+- The **restore-on-create** pattern used in the single REST authority
+  (`addItemToList` in `lists.service.ts`) — soft-deleted rows are resurrected rather than
   duplicated, preserving ID continuity.
 - The `where: { deleted: false }` query filter convention enforced across all service
-  and sync pull handlers.
+  handlers.
 - The invitation exception: `Invitation` uses a status lifecycle instead of soft-delete.
 - Unique constraint design: `@@unique([storeId, name, deleted])` on Item and
   `@@unique([listId, itemId, deleted])` on ListItem allow one soft-deleted row per
@@ -69,8 +69,8 @@ SoftDeleted : deleted=true, deletedAt=set
 
 **Restore preserves the original ID.** When the application re-creates a previously
 deleted entity (same natural key), it finds the soft-deleted row and flips the flag
-in-place. This is critical for the sync protocol — clients reference rows by ID, and
-a new ID would leave dangling references.
+in-place. This is critical for the offline outbox replay protocol — queued commands
+reference rows by ID, and a new ID would leave dangling references.
 
 ### Cascade tree
 
@@ -196,26 +196,27 @@ Svc-->FE: 201 { listItem with item }
 @enduml
 ```
 
-### Restore-on-create (sync push)
+### Restore-on-create (outbox replay)
 
-Both `item-sync.ts:111-118` and `list-item-sync.ts:149-158` follow the same pattern:
-before creating a new row, they query for a matching soft-deleted row and restore it
-in-place.
+The SPA never writes domain rows directly. A queued `ADD_ITEM` command replays as
+`POST /lists/items/add`, so it hits the exact same `addItemToList` restore logic above —
+there is only one restore path, not a separate sync-push variant.
 
 ```plantuml
 @startuml
-participant "RxDB Client" as Client
-participant "sync/collections/\nitem-sync.ts / list-item-sync.ts" as Sync
+participant "OutboxEngine" as Client
+participant "lists.service.ts\naddItemToList" as Svc
 participant "Prisma → SQLite" as DB
-Client->Sync: push batch (create operation)
-Sync->DB: findFirst WHERE natural-key, deleted=true
+Client->Svc: POST /lists/items/add (Idempotency-Key: command.id)
+Svc->DB: findFirst WHERE natural-key, deleted=true
 alt soft-deleted row found
-Sync->DB: update WHERE id=softDeleted.id\nSET deleted=false, deletedAt=null, ...
-Note over Sync: RESTORE: preserves original ID
+Svc->DB: update WHERE id=softDeleted.id\nSET deleted=false, deletedAt=null, ...
+Note over Svc: RESTORE: preserves original ID
 else no soft-deleted row
-Sync->DB: create(...)
+Svc->DB: create(...)
 end
-Sync-->Client: { ... }
+Svc-->Client: 200/201 canonical item + listItem IDs
+Note over Client: Remaining queued commands are remapped to canonical IDs
 @enduml
 ```
 
@@ -228,15 +229,11 @@ package "REST Layer" as REST {
 [households.controller.ts\nDELETE /households/:householdId] as HHCtrl
 [lists.controller.ts\nPOST /lists/items/add\nDELETE /lists/items/:id] as ListCtrl
 }
-package "Sync Layer" as Sync {
-[sync/collections/item-sync.ts\npush: restore soft-deleted Item] as ItemSync
-[sync/collections/list-item-sync.ts\npush: restore soft-deleted ListItem] as LI_Sync
-[sync/collections/*-pull.ts\nWHERE deleted=false] as Pull
-}
 package "Services" as Services {
 [stores.service.ts:89-102\ncalls cascadeSoftDeleteStore] as StoreSvc
 [households.service.ts:108-130\ncalls cascadeSoftDeleteHousehold] as HHSvc
 [lists.service.ts:44-444\nsoft-delete guards + restore-on-create] as ListSvc
+[items.service.ts\ncatalog Item updates] as ItemSvc
 }
 package "Shared" as Shared {
 [shared/cascade-soft-delete.ts\ncascadeSoftDeleteStore()\ncascadeSoftDeleteHousehold()] as Cascade
@@ -248,7 +245,6 @@ package "Prisma ORM → SQLite" as DB {
 REST --> Services
 Services --> Cascade
 Services --> Access
-Sync --> DB
 Services --> DB
 Cascade --> DB
 Access --> DB
@@ -267,10 +263,11 @@ Access --> DB
 3. **Transaction-or-nothing.** Cascade functions must always be called inside a
    `$transaction`. Calling them with the bare `PrismaService` (not a `TransactionClient`)
    would cause each `updateMany` to auto-commit individually, risking partial deletes.
-4. **Sync and REST share the same Prisma models.** Both layers query `deleted: false`
-   on read and restore soft-deleted rows on create. The cascade functions are only used
-   by REST services, not by sync push handlers (sync only deletes individual rows, never
-   cascades).
+4. **REST is the only write authority.** The SPA never writes domain rows directly;
+   offline edits replay as REST commands through the FIFO outbox, so every mutation
+   passes the same guards, idempotency, and soft-delete semantics. The cascade
+   functions are only used by the `stores` / `households` services (they are never
+   invoked from a sync push handler, which no longer exists).
 
 ## Key Types and Objects
 
@@ -384,7 +381,7 @@ Two models use composite unique keys that include the `deleted` column:
 | Restore-on-create: two concurrent adds | Unique constraint on natural key | Second insert fails with Prisma `P2002` — caller returns 409 Conflict | Prisma unique constraint |
 | Restore-on-create: soft-deleted row not found | `findFirst` returns null | Normal creation path — no issue | All restore handlers |
 | Query missing `deleted: false` | Review convention, not enforced at type level | Soft-deleted rows leak into API responses | Coding standard ([`data-persistence.md`](../../.opencode/skills/coding-standards/data-persistence.md) `DATA-01`) |
-| SSE broadcast after cascade fails | Fire-and-forget | Deleting client misses SSE event; client catches up on reconnect via RxDB replication | `stores.service.ts:99` |
+| SSE broadcast after cascade fails | Fire-and-forget | Deleting client misses SSE event; client catches up on the next foreground refetch / focus invalidation | `stores.service.ts:99` |
 
 ## Tests and Verification Hooks
 
@@ -404,9 +401,9 @@ Two models use composite unique keys that include the `deleted` column:
 | File | What it covers |
 |------|----------------|
 | `apps/server/test/lists/state-machine.spec.ts` | List CRUD operations that filter `deleted: false` |
-| `apps/server/test/sync/item-push.spec.ts` | Sync push that restores soft-deleted Items |
-| `apps/server/test/sync/listitem-push.spec.ts` | Sync push that restores soft-deleted ListItems |
-| `apps/server/test/sync/unique-constraint-regression.spec.ts` | Regression tests for the `@@unique([..., deleted])` constraint design |
+| `apps/server/test/lists/client-ids.spec.ts` | `POST /lists/items/add` restores a soft-deleted `(listId, itemId)` row and returns its canonical ID |
+| `apps/server/test/lists/remove-idempotent.spec.ts` | `DELETE /lists/items/:listItemId` idempotency on an already soft-deleted row and `_count.items` exclusion |
+| `apps/server/test/lists/error-codes.spec.ts` | `400` error `code` contract, including `LIST_COMPLETED` on a completed list |
 
 ### Running the tests
 
@@ -441,10 +438,9 @@ domain data, and only in test setup — never in production code.
 - `apps/server/src/households/households.service.ts` — `deleteHousehold` call site
   (line 122).
 - `apps/server/src/lists/lists.service.ts` — Restore-on-create in `addItemToList`
-  (lines 181–234) and single-entity soft-delete (line 336).
-- `apps/server/src/sync/collections/item-sync.ts` — Sync restore-on-create (lines 121–139).
-- `apps/server/src/sync/collections/list-item-sync.ts` — Sync restore-on-create
-  (lines 148–166).
+  (lines 181–234) and single-entity soft-delete (line 529).
+- `apps/server/src/items/items.service.ts` — Catalog `Item` updates against
+  `deleted: false` rows.
 - `apps/server/prisma/schema.prisma` — `deleted`/`deletedAt` on all 6 domain models
   and Invitation status lifecycle (lines 185–209).
 - `apps/server/prisma/migrations/20260323120224_add_soft_delete_columns/migration.sql` —
@@ -457,4 +453,5 @@ domain data, and only in test setup — never in production code.
   List lifecycle; soft-deleted lists with status `COMPLETED` are also filtered from
   queries by `status: { not: 'COMPLETED' }`.
 - [`docs/constraints/local-first-and-sync.md`](../constraints/local-first-and-sync.md) —
-  RxDB replication and pull/push mechanics that consume the soft-delete filtered data.
+  Single REST write authority and outbox replay semantics that consume the soft-delete
+  filtered data.

@@ -4,47 +4,61 @@ Canonical terminology for Grocerun domain concepts and SDDLC documentation. Tech
 
 ## Domain & Technical Terms
 
-**AccountKey:** Deterministic OIDC subject identifier (`sub`) scoping a user's local RxDB database (`grocerun-{accountKey}-v9`) so switching accounts on a shared browser isolates local IndexedDB state.
+**AccountKey:** Deterministic OIDC subject identifier (`sub`) scoping a user's persisted query cache (`grocerun-tq-cache-{accountKey}`) and command outbox (`grocerun-outbox-{accountKey}-v1`) so switching accounts on a shared browser isolates local IndexedDB state.
 
 **Active List:** The single non-completed `List` (`PLANNING` or `SHOPPING`) permitted per `Store` at a time.
 
-**AssumedMasterState:** The revision snapshot RxDB sends during push replication so the server can detect concurrent edits (`CONCURRENT_EDIT`) or stale local state.
-
-**Checkpoint:** Composite `{ updatedAt, id }` sync cursor used by pull replication to paginate server changes deterministically without skipping rows sharing a timestamp.
-
 **Collaborative Shopping:** Grocerun's concurrency rule (`GROCERUN-64`) allowing any household member to edit a `PLANNING` or `SHOPPING` list simultaneously without an exclusive shopper lock; `COMPLETED` lists are immutable.
 
-**Conflict Document:** Structured row returned by a server sync push handler (including tombstone `_deleted: true` and conflict reason such as `LIST_COMPLETED`, `MEMBERSHIP_REVOKED`, `DELETED`, `CONCURRENT_EDIT`, or `DUPLICATE`) instead of throwing HTTP errors.
+**Durable Cached Identity:** Minimal OIDC identity (`sub`, optional `name`/`email`/`picture`) stored separately from the short-lived JWT under `grocerun:auth-identity` (`apps/web/src/core/auth/token-cache.ts:20,55-92`). It is cleared only on explicit logout or an online refresh failure, letting an already-authenticated user cold-boot offline after their access token expired and queue edits until connectivity returns.
+
+**FIFO Command Outbox:** Account-scoped, persisted queue of offline user intents (`ADD_ITEM`, `TOGGLE_ITEM`, `UPDATE_QUANTITY`, `REMOVE_ITEM`, `UPDATE_ITEM`) replayed strictly one command at a time to the REST API (`apps/web/src/core/outbox/store.ts:22-30`, `apps/web/src/core/outbox/outbox-engine.ts:347-395`). Replaces the retired RxDB local-first write path.
 
 **Household:** Primary collaboration and authorization boundary owning `Store`s, member `User`s, and `Invitation`s (`ownerId` + `HouseholdMember`).
 
-**HOUSEHOLD_REMOVED:** Targeted SSE event emitted when a member leaves or is removed from a household so clients tear down that household's local subtree.
+**HOUSEHOLD_REMOVED:** Targeted SSE event emitted when a member leaves or is removed from a household; connected clients purge that household's cached queries and queued outbox commands (`apps/web/src/core/sse/event-stream.ts:138-148`, `apps/web/src/core/outbox/outbox-engine.ts:318-336`).
+
+**Idempotency-Key / ProcessedCommand:** Every queued command sends its stable command ID as the `Idempotency-Key` header (`apps/web/src/core/outbox/outbox-engine.ts:94-96`). The server persists successful (`2xx`) results in the `ProcessedCommand` table keyed `@@id([userId, key])` and replays the exact status/body on retry, so a network drop after commit never duplicates an `Item` or `ListItem` (`apps/server/prisma/schema.prisma:211-220`, `apps/server/src/shared/idempotency.service.ts:67-100`). Rows are retained for 7 days and pruned lazily.
 
 **Invitation:** Single-use household invite (`ACTIVE`, `COMPLETED`, `EXPIRED`, `REVOKED`) using status lifecycle instead of soft-delete flags.
 
-**Item:** Store-scoped catalog product (`[storeId, name]` unique among active rows) holding default `sectionId`, `unit`, `purchaseCount`, and `lastPurchased`. Push-enabled in RxDB.
+**Item:** Store-scoped catalog product (`[storeId, name]` unique among active rows) holding default `sectionId`, `unit`, `purchaseCount`, and `lastPurchased`.
 
-**List:** Single shopping trip for one `Store` with lifecycle `PLANNING → SHOPPING → COMPLETED` (also `SHOPPING → PLANNING` via cancel, or `PLANNING → COMPLETED`). Pull-only in RxDB; mutated via REST.
+**List:** Single shopping trip for one `Store` with lifecycle `PLANNING → SHOPPING → COMPLETED` (also `SHOPPING → PLANNING` via cancel, or `PLANNING → COMPLETED`). Mutated via REST; lifecycle transitions are online-only.
 
-**ListItem:** Join record between `List` and `Item` storing `quantity`, `unit`, `isChecked`, and `purchasedQuantity`. Push-enabled in RxDB.
-
-**Local-First Collection:** RxDB collection (`item`, `listItem`) supporting optimistic client writes in IndexedDB plus push/pull replication.
+**ListItem:** Join record between `List` and `Item` storing `quantity`, `unit`, `isChecked`, and `purchasedQuantity`. Item/list-item edits are offline-capable through the outbox.
 
 **Mobile Restoration Cache:** Bounded `localStorage` fallback (`token-cache.ts`) storing the last valid ID token with a `60s` expiry skew and `30s` logout re-seed block to survive Android OIDC restoration failures.
 
-**RESYNC / SYNC_CHANGED:** Scoped SSE events instructing connected household clients which RxDB collection(s) to pull immediately.
+**Offline App Shell (Workbox):** Service worker generated by `vite-plugin-pwa` that precaches the built SPA shell, serves the Docker-injected `/config.js` with `StaleWhileRevalidate`, and keeps `/api/*` `NetworkOnly` (`apps/web/vite.config.ts:25-47`). It enables a cold page reload while fully offline; API data comes from the persisted query cache, not the worker.
 
-**Restore-on-Create:** Transactional pattern that revives a matching soft-deleted `Item` or `ListItem` row instead of inserting a duplicate, preserving primary-key continuity for RxDB sync.
+**Pure Select Overlay:** Pure projection (`applyOutboxOverlay` / `applyCatalogOverlay`) that layers pending outbox commands over raw server data at render time instead of writing optimistic edits into the query cache (`apps/web/src/core/outbox/overlay.ts:1-16,42,158`). It prevents SSE/focus refetches from overwriting in-flight edits and avoids cache/outbox drift.
+
+**RESYNC / SYNC_CHANGED:** Scoped SSE events instructing connected household clients which query-key roots to invalidate immediately (`apps/web/src/core/query/query-keys.ts:39-86`). Delivery is foreground-only; hidden tabs close the stream.
+
+**Restore-on-Create:** Transactional pattern that revives a matching soft-deleted `Item` or `ListItem` row instead of inserting a duplicate, preserving primary-key continuity and preventing duplicate concurrent adds.
 
 **Section:** Ordered aisle/category belonging to a `Store` (`order` integer) used to group items while planning and shopping.
 
-**Server-Authoritative Collection:** RxDB collection (`household`, `store`, `section`, `list`) that is pull-only locally and mutates exclusively through REST endpoints.
+**Server-Authoritative Operation:** Mutation that must reach the server before it is considered applied: list lifecycle (`Start Shopping`, `Cancel Shopping`, `Complete Trip`) and `Household`/`Store`/`Section`/`Invitation`/`User` changes. These fail fast when offline and are never queued in the outbox.
 
-**Soft-Delete:** Domain deletion pattern setting `deleted: true` and `deletedAt` while keeping rows queryable as tombstones for sync convergence across `Household`, `Store`, `Section`, `Item`, `List`, and `ListItem`.
+**Soft-Delete:** Domain deletion pattern setting `deleted: true` and `deletedAt` while keeping rows queryable for audit and restore-on-create across `Household`, `Store`, `Section`, `Item`, `List`, and `ListItem`. It is no longer a tombstone feed for client replication.
 
 **Store:** Physical grocery location belonging to a `Household`, owning its own `Section`s, `Item` catalog, and `List`s.
 
-**Tombstone Window:** Maximum offline retention interval (`30` days in `apps/server/src/sync/sync-helpers.ts:4`; `GROCERUN-68` targeted `15` days) after which stale client checkpoints must rebase via full re-pull rather than relying on incremental tombstones.
+### Retired Terms
+
+The following terms describe the removed RxDB architecture. They appear only in historical ADRs and pre-pivot specs; current code and docs must use the replacement terms above.
+
+**~~RxDB~~ / Local-First Collection / Server-Authoritative Collection:** **Retired.** Client-side replicating database and its push-enabled/pull-only collection split. Replaced by the persisted TanStack Query cache plus the FIFO Command Outbox (`GRO-ADR-011`).
+
+**~~Checkpoint~~:** **Retired.** Composite `{ updatedAt, id }` pull-replication cursor. No client replication cursors exist; queries paginate on demand through REST.
+
+**~~Tombstone Window~~:** **Retired.** The `30`-day server / `15`-day policy retention window that bounded how long a device could stay offline. Replaced by the persisted cache's 30-day max age, after which the client refetches current server truth.
+
+**~~AssumedMasterState~~:** **Retired.** RxDB push revision snapshot used for whole-document conflict detection. Replaced by intent-level commands and server-side idempotent replay.
+
+**~~Conflict Document~~ / ~~CONCURRENT_EDIT~~:** **Retired.** Structured sync-push conflict row. Current writes either succeed idempotently or receive a permanent `4xx` (`LIST_COMPLETED`, `MEMBERSHIP_REVOKED`, `NOT_FOUND`) that drops the command, shows a toast, and reconciles the UI.
 
 ## Documentation & Workflow Terms
 
