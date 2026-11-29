@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Query, Patch, Param, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  Patch,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { Response } from 'express';
 import { ItemsService } from './items.service';
 import { AuthGuard, JwtPayload } from '../auth/auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -15,8 +26,17 @@ export class ItemsController {
     @Param('id') itemId: string,
     @Body() dto: UpdateItemDto,
     @CurrentUser() user: JwtPayload,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return this.itemsService.updateItem(itemId, dto, user.userId!);
+    const result = await this.itemsService.updateItem(
+      itemId,
+      dto,
+      user.userId!,
+      idempotencyKey,
+    );
+    res.status(result.statusCode);
+    return result.body;
   }
 
   @Get('search')
@@ -33,5 +53,13 @@ export class ItemsController {
     @Query() dto: GetTopItemsDto,
   ) {
     return this.itemsService.getTopItems(dto, user.userId!);
+  }
+
+  @Get('store/:storeId')
+  async getStoreItems(
+    @Param('storeId') storeId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.itemsService.getStoreItems(storeId, user.userId!);
   }
 }

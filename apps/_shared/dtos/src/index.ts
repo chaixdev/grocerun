@@ -39,9 +39,26 @@ export const AddItemSchema = z.object({
   sectionId: z.string().nullable().optional(),
   quantity: z.number().min(0.1).default(1),
   unit: z.string().optional(),
+  itemId: z.string().min(1).optional(),
+  listItemId: z.string().min(1).optional(),
+  idempotentMerge: z.boolean().optional(),
 });
 
 export type AddItemDto = z.infer<typeof AddItemSchema>;
+
+// Nested REST route body: listId comes from the URL path.
+export const AddListItemSchema = AddItemSchema.omit({ listId: true });
+
+export type AddListItemDto = z.infer<typeof AddListItemSchema>;
+
+export const UpdateListItemSchema = z.object({
+  isChecked: z.boolean().optional(),
+  quantity: z.number().min(0.1, "Quantity must be at least 0.1").optional(),
+  unit: z.string().nullable().optional(),
+  purchasedQuantity: z.number().nullable().optional(),
+});
+
+export type UpdateListItemDto = z.infer<typeof UpdateListItemSchema>;
 
 export const ToggleItemSchema = z.object({
   listItemId: z.string().min(1, "Item ID is required"),

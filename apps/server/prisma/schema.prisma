@@ -207,3 +207,14 @@ enum InvitationStatus {
   EXPIRED
   REVOKED
 }
+
+model ProcessedCommand {
+  userId       String
+  key          String
+  statusCode   Int
+  responseJson String
+  createdAt    DateTime @default(now())
+
+  @@id([userId, key])
+  @@index([createdAt])
+}

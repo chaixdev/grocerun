@@ -18,6 +18,8 @@ import {
   UpdateItemSchema,
   SearchItemsSchema,
   GetTopItemsSchema,
+  AddListItemSchema,
+  UpdateListItemSchema,
   CreateSectionSchema,
   UpdateSectionSchema,
   DeleteSectionSchema,
@@ -87,8 +89,61 @@ describe('AddItemSchema', () => {
     expectParseError(AddItemSchema, { name: 'Milk' });
   });
 
+  it('accepts optional client itemId, listItemId, and idempotentMerge', () => {
+    expectParseSuccess(AddItemSchema, {
+      listId: 'list-1',
+      name: 'Milk',
+      quantity: 1,
+      itemId: 'item-client-1',
+      listItemId: 'li-client-1',
+      idempotentMerge: true,
+    });
+  });
+
+  it('rejects empty client itemId or listItemId', () => {
+    expectParseError(AddItemSchema, { listId: 'list-1', name: 'Milk', itemId: '' });
+    expectParseError(AddItemSchema, { listId: 'list-1', name: 'Milk', listItemId: '' });
+  });
+
   it('rejects empty name', () => {
     expectParseError(AddItemSchema, { listId: 'list-1', name: '' });
+  });
+});
+
+describe('AddListItemSchema', () => {
+  it('accepts a nested-route body without listId', () => {
+    expectParseSuccess(AddListItemSchema, { name: 'Milk', quantity: 1 });
+  });
+
+  it('accepts client ids and idempotentMerge', () => {
+    expectParseSuccess(AddListItemSchema, {
+      name: 'Milk',
+      quantity: 1,
+      itemId: 'item-client-1',
+      listItemId: 'li-client-1',
+      idempotentMerge: true,
+    });
+  });
+
+  it('rejects a missing name', () => {
+    expectParseError(AddListItemSchema, { sectionId: 'sec-1' });
+  });
+});
+
+describe('UpdateListItemSchema', () => {
+  it('accepts partial toggle and quantity updates', () => {
+    expectParseSuccess(UpdateListItemSchema, { isChecked: true });
+    expectParseSuccess(UpdateListItemSchema, { quantity: 2 });
+    expectParseSuccess(UpdateListItemSchema, { unit: 'kg' });
+    expectParseSuccess(UpdateListItemSchema, { purchasedQuantity: 3 });
+  });
+
+  it('rejects quantity below 0.1', () => {
+    expectParseError(UpdateListItemSchema, { quantity: 0 });
+  });
+
+  it('rejects a non-boolean isChecked', () => {
+    expectParseError(UpdateListItemSchema, { isChecked: 'yes' });
   });
 });
 

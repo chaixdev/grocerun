@@ -214,6 +214,7 @@ export async function seedSecondMember(prisma: PrismaService): Promise<{ userId:
  * Does NOT delete User/Account/Session rows — those are stable fixtures.
  */
 export async function clearDomainData(prisma: PrismaService): Promise<void> {
+  await prisma.processedCommand.deleteMany();
   await prisma.listItem.deleteMany();
   await prisma.list.deleteMany();
   await prisma.item.deleteMany();

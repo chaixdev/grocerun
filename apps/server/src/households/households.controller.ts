@@ -14,6 +14,22 @@ export class HouseholdsController {
     return this.householdsService.getHouseholds(user.userId!);
   }
 
+  @Get(':householdId')
+  async getHousehold(
+    @Param('householdId') householdId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.householdsService.getHousehold(householdId, user.userId!);
+  }
+
+  @Get(':householdId/items')
+  async getHouseholdItems(
+    @Param('householdId') householdId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    return this.householdsService.getHouseholdItems(householdId, user.userId!);
+  }
+
   @Post()
   async createHousehold(
     @Body() dto: CreateHouseholdDto,

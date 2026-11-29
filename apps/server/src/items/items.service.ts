@@ -4,6 +4,7 @@ import { SearchItemsSchema, GetTopItemsSchema } from '@grocerun/dto';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { AccessService } from '../shared/access.service';
+import { IdempotencyService, CommandResult } from '../shared/idempotency.service';
 import { SseSyncBroadcastService } from '../shared/sse-sync-broadcast.service';
 import { UpdateItemDto } from './dto/update-item.dto';
 import { SYNC_CHANGE } from '../shared/sync-change';
@@ -17,38 +18,61 @@ export class ItemsService {
   constructor(
     private prisma: PrismaService,
     private access: AccessService,
+    private idempotency: IdempotencyService,
     private sseSyncBroadcast: SseSyncBroadcastService,
   ) {}
 
-  async updateItem(itemId: string, dto: UpdateItemDto, userId: string) {
-    // 1. Get item to obtain storeId, then verify access via shared service
-    const item = await this.prisma.item.findFirst({
-      where: { id: itemId, deleted: false },
-      select: { storeId: true },
-    });
+  async updateItem(
+    itemId: string,
+    dto: UpdateItemDto,
+    userId: string,
+    idempotencyKey?: string,
+  ): Promise<CommandResult<{ status: string }>> {
+    let storeId = '';
 
-    if (!item) {
-      throw new NotFoundException('Item not found');
-    }
+    const result = await this.idempotency.execute<{ status: string }>(
+      userId,
+      idempotencyKey,
+      async (tx) => {
+        // 1. Get item to obtain storeId, then verify access via shared service
+        const item = await tx.item.findFirst({
+          where: { id: itemId, deleted: false },
+          select: { storeId: true },
+        });
 
-    await this.access.verifyStoreAccess(item.storeId, userId);
+        if (!item) {
+          throw new NotFoundException({
+            statusCode: 404,
+            code: 'ITEM_NOT_FOUND',
+            message: 'Item not found',
+          });
+        }
 
-    // 2. Update the item
-    await this.prisma.item.update({
-      where: { id: itemId },
-      data: {
-        name: dto.name,
-        sectionId: dto.sectionId || null,
-        defaultUnit: dto.defaultUnit || null,
-        note: dto.note || null,
+        await this.access.verifyStoreAccess(item.storeId, userId, tx);
+        storeId = item.storeId;
+
+        // 2. Update the item
+        await tx.item.update({
+          where: { id: itemId },
+          data: {
+            name: dto.name,
+            sectionId: dto.sectionId || null,
+            defaultUnit: dto.defaultUnit || null,
+            note: dto.note || null,
+          },
+        });
+
+        return { statusCode: 200, body: { status: 'UPDATED' } };
       },
-    });
+    );
 
     // 3. Notify other household members via SSE (fire-and-forget —
     //    failure must never block the REST response).
-    this.sseSyncBroadcast.byStore(item.storeId, SYNC_CHANGE.item, 'item-updated');
+    if (storeId) {
+      this.sseSyncBroadcast.byStore(storeId, SYNC_CHANGE.item, 'item-updated');
+    }
 
-    return { status: 'UPDATED' };
+    return result;
   }
 
   async searchItems(dto: SearchItemsParams, userId: string) {
@@ -105,6 +129,33 @@ export class ItemsService {
     });
 
     return items;
+  }
+
+  async getStoreItems(storeId: string, userId: string) {
+    await this.access.verifyStoreAccess(storeId, userId);
+
+    return this.prisma.item.findMany({
+      where: {
+        storeId,
+        deleted: false,
+      },
+      orderBy: [
+        { purchaseCount: 'desc' },
+        { name: 'asc' },
+      ],
+      take: 2000,
+      select: {
+        id: true,
+        name: true,
+        storeId: true,
+        sectionId: true,
+        defaultUnit: true,
+        note: true,
+        purchaseCount: true,
+        lastPurchased: true,
+        updatedAt: true,
+      },
+    });
   }
 
 }
