@@ -97,7 +97,7 @@
 
 ### Unrefined Catalog, Shopping & History Ideas
 
-- **GROCERUN-13** *(XL)* — Per-household shared item catalog for multi-store shopping
+- **GROCERUN-13** *(XL)* — Per-household shared item catalog, multi-store layouts & preferred store. Draft seed: [`specs/20261130-household-scoped-items/spec.md`](./20261130-household-scoped-items/spec.md) *(ungrilled)*.
 - **GROCERUN-15** *(L)* — Barcode scanning to add items
 - **GROCERUN-16** *(S)* — Recurring items / staples list
 - **GROCERUN-17** *(M)* — Pre-trip pantry check of staples
