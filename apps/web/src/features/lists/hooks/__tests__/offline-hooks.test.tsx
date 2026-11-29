@@ -9,7 +9,7 @@ import { OfflineError } from '@/core/query'
 import { queryKeys } from '@/core/query'
 import { useListDetail, type ListDetail } from '../useListQueries'
 import { useAddItem } from '../useAddItem'
-import { useStartShopping } from '../useLists'
+import { useStartShopping, useToggleItem } from '../useLists'
 import { api } from '@/core/lib/api'
 
 vi.mock('sonner', () => ({
@@ -57,6 +57,10 @@ function createFakeEngine(): FakeEngine {
     flush: vi.fn(async (): Promise<FlushOutcome> => ({ status: 'drained', processed: 0, remaining: 0 })),
     drainOutboxForList: vi.fn(async (): Promise<DrainOutcome> => ({ status: 'drained', remaining: 0 })),
     purgeHouseholdFromOutbox: vi.fn(async () => 0),
+    clear: vi.fn(async () => {
+      commands.length = 0
+      emit()
+    }),
     stop: vi.fn(),
   }
   return engine
@@ -67,7 +71,7 @@ const serverList: ListDetail = {
   name: 'Weekly shop',
   status: 'SHOPPING',
   updatedAt: '2026-01-01T00:00:00.000Z',
-  store: { id: 'store-1', name: 'Market', sections: [] },
+  store: { id: 'store-1', name: 'Market', householdId: 'household-1', sections: [] },
   items: [
     {
       id: 'li-1',
@@ -86,6 +90,11 @@ const serverList: ListDetail = {
     },
   ],
 }
+
+const storeCatalog = [
+  { id: 'it-milk', name: 'Milk', sectionId: 'section-dairy', defaultUnit: 'carton', purchaseCount: 4 },
+  { id: 'it-eggs', name: 'Eggs', sectionId: 'section-dairy', defaultUnit: null, purchaseCount: 2 },
+]
 
 function makeQueryClient(): QueryClient {
   return new QueryClient({
@@ -180,6 +189,128 @@ describe('offline feature hooks', () => {
     expect(engine.enqueue).toHaveBeenCalledWith(expect.objectContaining({
       type: 'ADD_ITEM',
       payload: expect.objectContaining({ name: 'Eggs', quantity: 2 }),
+    }))
+  })
+
+  it('prefetches and persists the store catalog once the list detail resolves', async () => {
+    const engine = createFakeEngine()
+    const queryClient = makeQueryClient()
+
+    vi.mocked(api.get).mockImplementation((async (path: string) => {
+      if (path === '/lists/list-1') return serverList
+      if (path === '/items/store/store-1') return storeCatalog
+      throw new Error(`unexpected GET ${path}`)
+    }) as never)
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <OutboxProvider accountKey="user-1" engine={engine}>
+          {children}
+        </OutboxProvider>
+      </QueryClientProvider>
+    )
+
+    const { result } = renderHook(() => useListDetail('list-1'), { wrapper })
+
+    await waitFor(() => expect(result.current.data?.store.id).toBe('store-1'))
+    await waitFor(() =>
+      expect(queryClient.getQueryData(queryKeys.items('store-1'))).toEqual(storeCatalog),
+    )
+    expect(api.get).toHaveBeenCalledWith('/items/store/store-1')
+  })
+
+  it('matches a cached catalog item offline without a false NEEDS_SECTION', async () => {
+    const engine = createFakeEngine()
+    const queryClient = makeQueryClient()
+    queryClient.setQueryData(queryKeys.list('list-1'), serverList)
+    queryClient.setQueryData(queryKeys.items('store-1'), storeCatalog)
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <OutboxProvider accountKey="user-1" engine={engine}>
+          {children}
+        </OutboxProvider>
+      </QueryClientProvider>
+    )
+
+    const { result } = renderHook(() => useAddItem(), { wrapper })
+
+    const added = await act(async () => result.current.mutateAsync({
+      listId: 'list-1',
+      name: 'eggs',
+    }))
+
+    expect(added.status).toBe('ADDED')
+    expect(added.status === 'ADDED' ? added.listItem.item : null).toMatchObject({
+      id: 'it-eggs',
+      name: 'eggs',
+      sectionId: 'section-dairy',
+    })
+    expect(engine.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'ADD_ITEM',
+      householdId: 'household-1',
+    }))
+  })
+
+  it('rejects a duplicate offline add with ALREADY_EXISTS via the outbox overlay', async () => {
+    const engine = createFakeEngine()
+    const queryClient = makeQueryClient()
+    queryClient.setQueryData(queryKeys.list('list-1'), serverList)
+    queryClient.setQueryData(queryKeys.items('store-1'), storeCatalog)
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <OutboxProvider accountKey="user-1" engine={engine}>
+          {children}
+        </OutboxProvider>
+      </QueryClientProvider>
+    )
+
+    const { result, rerender } = renderHook(() => useAddItem(), { wrapper })
+
+    const first = await act(async () => result.current.mutateAsync({
+      listId: 'list-1',
+      name: 'Oat milk',
+      sectionId: 'section-dairy',
+    }))
+    expect(first.status).toBe('ADDED')
+
+    // The queued ADD_ITEM is projected by `applyOutboxOverlay`, so the second
+    // add sees the pending row even though the cache still holds server truth.
+    rerender()
+    const second = await act(async () => result.current.mutateAsync({
+      listId: 'list-1',
+      name: 'oat MILK',
+      sectionId: 'section-dairy',
+    }))
+
+    expect(second.status).toBe('ALREADY_EXISTS')
+    expect(engine.enqueue).toHaveBeenCalledTimes(1)
+  })
+
+  it('carries the household id on queued list-item commands', async () => {
+    const engine = createFakeEngine()
+    const queryClient = makeQueryClient()
+    queryClient.setQueryData(queryKeys.list('list-1'), serverList)
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <OutboxProvider accountKey="user-1" engine={engine}>
+          {children}
+        </OutboxProvider>
+      </QueryClientProvider>
+    )
+
+    const { result } = renderHook(() => useToggleItem(), { wrapper })
+
+    await act(async () => {
+      await result.current.mutateAsync({ itemId: 'li-1', isChecked: true, listId: 'list-1' })
+    })
+
+    expect(engine.enqueue).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'TOGGLE_ITEM',
+      listId: 'list-1',
+      householdId: 'household-1',
     }))
   })
 

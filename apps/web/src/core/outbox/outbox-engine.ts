@@ -16,7 +16,7 @@
  */
 
 import type { QueryClient } from '@tanstack/react-query'
-import { queryKeys } from '@/core/query/query-keys'
+import { purgeHouseholdQueries, queryKeys } from '@/core/query/query-keys'
 import { createOutboxLock, type OutboxLockRunner } from './lock'
 import { OutboxStore, createIdbOutboxStorage, type OutboxStoreOptions } from './store'
 import { defaultOutboxTransport } from './transport'
@@ -79,6 +79,8 @@ export type OutboxEngine = {
   flush: () => Promise<FlushOutcome>
   drainOutboxForList: (listId: string, timeoutMs: number) => Promise<DrainOutcome>
   purgeHouseholdFromOutbox: (householdId: string) => Promise<number>
+  /** Drop every queued command and cancel any scheduled retry (logout / reset). */
+  clear: () => Promise<void>
   /** Cancel any scheduled backoff retry. */
   stop: () => void
 }
@@ -171,6 +173,23 @@ function statusOf(error: unknown): number | undefined {
     if (typeof status === 'number') return status
   }
   return undefined
+}
+
+function codeOf(error: unknown): string | undefined {
+  if (error instanceof OutboxRequestError && error.code) return error.code
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code === 'string') return code
+  }
+  return undefined
+}
+
+/**
+ * Losing household access invalidates every queued edit for that household:
+ * replaying them one-by-one would only repeat the same 403 toast (AC-009).
+ */
+function isRevocationCode(code: string | undefined): boolean {
+  return code === 'HOUSEHOLD_ACCESS_REVOKED' || code === 'MEMBERSHIP_REVOKED'
 }
 
 /**
@@ -290,6 +309,32 @@ export function createOutboxEngine(options: OutboxEngineOptions): OutboxEngine {
     return commands.filter((command) => commandListId(command) === listId).length
   }
 
+  /**
+   * After a revocation rejection, drop every remaining command scoped to the
+   * same household (falling back to the same list for legacy commands that
+   * predate `householdId`) and scrub the household's cached queries so a single
+   * notification is followed by an immediate UI reset (AC-009).
+   */
+  async function purgeRevokedScope(command: OutboxCommand): Promise<void> {
+    const householdId = command.householdId
+    const listId = commandListId(command)
+
+    await store.removeWhere((queued) => {
+      if (householdId && queued.householdId === householdId) return true
+      return listId !== undefined && commandListId(queued) === listId
+    })
+
+    if (householdId && queryClient) {
+      purgeHouseholdQueries(queryClient, householdId)
+      return
+    }
+
+    if (queryClient) {
+      if (listId) queryClient.removeQueries({ queryKey: queryKeys.list(listId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.lists() })
+    }
+  }
+
   async function runFlush(shouldScheduleRetry: boolean): Promise<FlushOutcome> {
     if (!isOnline()) {
       return {
@@ -324,7 +369,13 @@ export function createOutboxEngine(options: OutboxEngineOptions): OutboxEngine {
           }
 
           // Permanent rejection: drop without blocking unrelated commands.
-          await store.removeCommand(command.id)
+          if (isRevocationCode(codeOf(error))) {
+            // A revoked household invalidates every queued edit for it, so
+            // purge once instead of replaying each command into the same 403.
+            await purgeRevokedScope(command)
+          } else {
+            await store.removeCommand(command.id)
+          }
           options.onRejected?.({ command, error, reason: 'permanent' })
           invalidateForCommand(queryClient, command)
           continue
@@ -404,6 +455,11 @@ export function createOutboxEngine(options: OutboxEngineOptions): OutboxEngine {
     return store.removeWhere((command) => command.householdId === householdId)
   }
 
+  async function clear(): Promise<void> {
+    clearRetryTimer()
+    await store.clear()
+  }
+
   return {
     enqueue: (input) => store.enqueue(input),
     getCommands: () => store.read(),
@@ -412,6 +468,7 @@ export function createOutboxEngine(options: OutboxEngineOptions): OutboxEngine {
     flush,
     drainOutboxForList,
     purgeHouseholdFromOutbox,
+    clear,
     stop: () => {
       clearRetryTimer()
     },

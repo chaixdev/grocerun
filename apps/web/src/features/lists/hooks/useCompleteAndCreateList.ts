@@ -61,8 +61,8 @@ export function useCompleteAndCreateList() {
       }
 
       // Step 2: Create the new list.
-      // useCreateList.onSuccess inserts the list directly into RxDB
-      // so it is immediately visible to the addItem loop below.
+      // useCreateList.onSuccess invalidates the list queries, so the new list
+      // is immediately discoverable by the addItem loop below.
       let newListId: string
       try {
         const list = await createList.mutateAsync({ storeId })

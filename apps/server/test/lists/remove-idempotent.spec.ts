@@ -1,11 +1,12 @@
 /**
- * Behaviour 1.4 — idempotent DELETE /lists/:listId/items/:itemId.
+ * Behaviour 1.4 — idempotent DELETE /lists/items/:listItemId.
  *
  * Covers:
  *   1. Deleting an already soft-deleted list item returns 200 { success: true }.
  *   2. Household membership is verified before the idempotent success (non-member 403).
  *   3. Unknown list item returns 404 LIST_ITEM_NOT_FOUND.
  *   4. A completed list still rejects the delete with 400 LIST_COMPLETED.
+ *   5. GET /lists/store/:storeId reports `_count.items` excluding soft-deleted rows.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { INestApplication } from '@nestjs/common';
@@ -60,8 +61,8 @@ beforeEach(async () => {
 
 async function addItem(name = 'Apples'): Promise<string> {
   const res = await agent(app)
-    .post(`/lists/${listId}/items`)
-    .send({ name, sectionId })
+    .post('/lists/items/add')
+    .send({ listId, name, sectionId })
     .expect(201);
   return res.body.id;
 }
@@ -76,17 +77,26 @@ async function seedNonMember(): Promise<{ userId: string; email: string }> {
   return identity;
 }
 
-describe('DELETE /lists/:listId/items/:itemId idempotency', () => {
+async function listCounts(): Promise<{ itemCount: number; deletedCount: number }> {
+  const res = await agent(app).get(`/lists/store/${storeId}`).expect(200);
+  const list = res.body.find((row: { id: string }) => row.id === listId);
+  return {
+    itemCount: list._count.items,
+    deletedCount: await db(app).listItem.count({ where: { listId, deleted: true } }),
+  };
+}
+
+describe('DELETE /lists/items/:listItemId idempotency', () => {
   it('returns 200 when the list item is already soft-deleted', async () => {
     const listItemId = await addItem();
 
     const first = await agent(app)
-      .delete(`/lists/${listId}/items/${listItemId}`)
+      .delete(`/lists/items/${listItemId}`)
       .expect(200);
     expect(first.body).toEqual({ success: true });
 
     const second = await agent(app)
-      .delete(`/lists/${listId}/items/${listItemId}`)
+      .delete(`/lists/items/${listItemId}`)
       .expect(200);
     expect(second.body).toEqual({ success: true });
 
@@ -97,11 +107,11 @@ describe('DELETE /lists/:listId/items/:itemId idempotency', () => {
 
   it('verifies household membership before returning idempotent success', async () => {
     const listItemId = await addItem('Pears');
-    await agent(app).delete(`/lists/${listId}/items/${listItemId}`).expect(200);
+    await agent(app).delete(`/lists/items/${listItemId}`).expect(200);
 
     const outsider = await seedNonMember();
     const res = await agentAs(app, outsider)
-      .delete(`/lists/${listId}/items/${listItemId}`)
+      .delete(`/lists/items/${listItemId}`)
       .expect(403);
 
     expect(res.body.code).toBe('HOUSEHOLD_ACCESS_REVOKED');
@@ -109,22 +119,7 @@ describe('DELETE /lists/:listId/items/:itemId idempotency', () => {
 
   it('returns 404 LIST_ITEM_NOT_FOUND for an unknown list item', async () => {
     const res = await agent(app)
-      .delete(`/lists/${listId}/items/does-not-exist`)
-      .expect(404);
-
-    expect(res.body.code).toBe('LIST_ITEM_NOT_FOUND');
-  });
-
-  it('returns 404 LIST_ITEM_NOT_FOUND when the item belongs to a different list', async () => {
-    const listItemId = await addItem('Scoped Item');
-    // createList returns the existing active list, so insert a distinct list row
-    // directly to exercise the `listId` guard.
-    const otherList = await db(app).list.create({
-      data: { id: 'explicit-other-list', name: 'Explicit Other List', storeId },
-    });
-
-    const res = await agent(app)
-      .delete(`/lists/${otherList.id}/items/${listItemId}`)
+      .delete('/lists/items/does-not-exist')
       .expect(404);
 
     expect(res.body.code).toBe('LIST_ITEM_NOT_FOUND');
@@ -132,13 +127,28 @@ describe('DELETE /lists/:listId/items/:itemId idempotency', () => {
 
   it('returns 400 LIST_COMPLETED when the list is completed', async () => {
     const listItemId = await addItem('Completed Remove');
-    await agent(app).delete(`/lists/${listId}/items/${listItemId}`).expect(200);
+    await agent(app).delete(`/lists/items/${listItemId}`).expect(200);
     await agent(app).post(`/lists/${listId}/complete`).expect(201);
 
     const res = await agent(app)
-      .delete(`/lists/${listId}/items/${listItemId}`)
+      .delete(`/lists/items/${listItemId}`)
       .expect(400);
 
     expect(res.body.code).toBe('LIST_COMPLETED');
+  });
+
+  it('excludes soft-deleted items from the list `_count.items` badge', async () => {
+    const removedListItemId = await addItem('Counted Apples');
+    await addItem('Counted Pears');
+
+    const before = await listCounts();
+    expect(before.itemCount).toBe(2);
+    expect(before.deletedCount).toBe(0);
+
+    await agent(app).delete(`/lists/items/${removedListItemId}`).expect(200);
+
+    const after = await listCounts();
+    expect(after.deletedCount).toBe(1);
+    expect(after.itemCount).toBe(1);
   });
 });

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/core/lib/api"
 import { queryKeys, requireOnline } from "@/core/query"
 import { networkAwareErrorToast } from "@/core/lib/error-toast"
+import { useStoreCatalog } from "@/features/lists/hooks/data-access"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -19,10 +20,15 @@ const StoreSchema = z.object({
 export type Store = z.infer<typeof StoreSchema>
 
 export function useStore(storeId: string) {
-  return useQuery({
+  const query = useQuery({
     queryKey: queryKeys.store(storeId),
     queryFn: () => api.get<Store>(`/stores/${storeId}`),
   })
+
+  // Visiting a store online persists its catalog for offline search/add (AC-001).
+  useStoreCatalog(storeId)
+
+  return query
 }
 
 // ----- Mutations (online-only, EC-007) -----

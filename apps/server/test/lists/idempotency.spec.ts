@@ -1,18 +1,21 @@
 /**
- * Behaviour 1.2 — Idempotency-Key replay on the four offline mutation routes.
+ * Behaviour 1.2 — Idempotency-Key replay on the live outbox mutation routes.
  *
  * Covers:
- *   1. POST   /lists/:listId/items          replays the exact 201 response.
- *   2. PATCH  /lists/:listId/items/:itemId  replays the exact 200 response.
- *   3. DELETE /lists/:listId/items/:itemId  replays the exact 200 response.
- *   4. PATCH  /items/:itemId                replays the exact 200 response.
- *   5. A 4xx failure is never cached; retrying the key after the request becomes
+ *   1. POST   /lists/items/add               replays the exact 201 response.
+ *   2. PATCH  /lists/items/toggle            replays the exact 200 response.
+ *   3. PATCH  /lists/items/quantity          replays the exact 200 response.
+ *   4. DELETE /lists/items/:listItemId       replays the exact 200 response.
+ *   5. PATCH  /items/:itemId                 replays the exact 200 response.
+ *   6. A 4xx failure is never cached; retrying the key after the request becomes
  *      valid executes again and succeeds.
- *   6. Keys are scoped per user — a second member reusing the same key executes.
- *   7. Concurrent duplicate delivery does not duplicate rows.
+ *   7. Keys are scoped per user — a second member reusing the same key executes.
+ *   8. Concurrent duplicate delivery does not duplicate rows.
+ *   9. Command results older than the 7-day retention window are lazily pruned.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { INestApplication } from '@nestjs/common';
+import { IdempotencyService } from '../../src/shared/idempotency.service';
 import {
   createTestApp,
   agent,
@@ -67,25 +70,25 @@ beforeEach(async () => {
 
 async function addItem(name = 'Milk'): Promise<{ listItemId: string; itemId: string }> {
   const res = await agent(app)
-    .post(`/lists/${listId}/items`)
-    .send({ name, sectionId })
+    .post('/lists/items/add')
+    .send({ listId, name, sectionId })
     .expect(201);
   return { listItemId: res.body.id, itemId: res.body.itemId };
 }
 
 describe('Idempotency-Key replay', () => {
-  it('replays the exact 201 for POST /lists/:listId/items without duplicating rows', async () => {
+  it('replays the exact 201 for POST /lists/items/add without duplicating rows', async () => {
     const key = 'cmd-add-milk';
-    const payload = { name: 'Milk', sectionId, quantity: 2 };
+    const payload = { listId, name: 'Milk', sectionId, quantity: 2 };
 
     const first = await agent(app)
-      .post(`/lists/${listId}/items`)
+      .post('/lists/items/add')
       .set('Idempotency-Key', key)
       .send(payload)
       .expect(201);
 
     const second = await agent(app)
-      .post(`/lists/${listId}/items`)
+      .post('/lists/items/add')
       .set('Idempotency-Key', key)
       .send(payload)
       .expect(201);
@@ -100,47 +103,74 @@ describe('Idempotency-Key replay', () => {
     ).toBe(1);
   });
 
-  it('replays the exact 200 for PATCH /lists/:listId/items/:itemId', async () => {
+  it('replays the exact 200 for PATCH /lists/items/toggle', async () => {
     const { listItemId } = await addItem();
     const key = 'cmd-toggle-milk';
 
     const first = await agent(app)
-      .patch(`/lists/${listId}/items/${listItemId}`)
+      .patch('/lists/items/toggle')
       .set('Idempotency-Key', key)
-      .send({ isChecked: true })
+      .send({ listItemId, isChecked: true })
       .expect(200);
 
     const second = await agent(app)
-      .patch(`/lists/${listId}/items/${listItemId}`)
+      .patch('/lists/items/toggle')
       .set('Idempotency-Key', key)
-      .send({ isChecked: true })
+      .send({ listItemId, isChecked: true })
       .expect(200);
 
     expect(second.body).toEqual(first.body);
 
     // A different key executes again and mutates state.
     await agent(app)
-      .patch(`/lists/${listId}/items/${listItemId}`)
+      .patch('/lists/items/toggle')
       .set('Idempotency-Key', 'cmd-toggle-milk-2')
-      .send({ quantity: 4 })
+      .send({ listItemId, isChecked: false })
       .expect(200);
 
     const row = await db(app).listItem.findUnique({ where: { id: listItemId } });
-    expect(row!.isChecked).toBe(true);
+    expect(row!.isChecked).toBe(false);
+  });
+
+  it('replays the exact 200 for PATCH /lists/items/quantity', async () => {
+    const { listItemId } = await addItem('Bread');
+    const key = 'cmd-quantity-bread';
+
+    const first = await agent(app)
+      .patch('/lists/items/quantity')
+      .set('Idempotency-Key', key)
+      .send({ listItemId, quantity: 3 })
+      .expect(200);
+
+    const second = await agent(app)
+      .patch('/lists/items/quantity')
+      .set('Idempotency-Key', key)
+      .send({ listItemId, quantity: 3 })
+      .expect(200);
+
+    expect(second.body).toEqual(first.body);
+
+    await agent(app)
+      .patch('/lists/items/quantity')
+      .set('Idempotency-Key', 'cmd-quantity-bread-2')
+      .send({ listItemId, quantity: 4 })
+      .expect(200);
+
+    const row = await db(app).listItem.findUnique({ where: { id: listItemId } });
     expect(row!.quantity).toBe(4);
   });
 
-  it('replays the exact 200 for DELETE /lists/:listId/items/:itemId', async () => {
-    const { listItemId } = await addItem('Bread');
-    const key = 'cmd-remove-bread';
+  it('replays the exact 200 for DELETE /lists/items/:listItemId', async () => {
+    const { listItemId } = await addItem('Butter');
+    const key = 'cmd-remove-butter';
 
     const first = await agent(app)
-      .delete(`/lists/${listId}/items/${listItemId}`)
+      .delete(`/lists/items/${listItemId}`)
       .set('Idempotency-Key', key)
       .expect(200);
 
     const second = await agent(app)
-      .delete(`/lists/${listId}/items/${listItemId}`)
+      .delete(`/lists/items/${listItemId}`)
       .set('Idempotency-Key', key)
       .expect(200);
 
@@ -181,16 +211,16 @@ describe('Idempotency-Key replay', () => {
     const key = 'cmd-retry-after-400';
 
     const failed = await agent(app)
-      .post(`/lists/${listId}/items`)
+      .post('/lists/items/add')
       .set('Idempotency-Key', key)
-      .send({ name: 'Oat Milk' })
+      .send({ listId, name: 'Oat Milk' })
       .expect(400);
     expect(failed.body.code).toBe('NEEDS_SECTION');
 
     const succeeded = await agent(app)
-      .post(`/lists/${listId}/items`)
+      .post('/lists/items/add')
       .set('Idempotency-Key', key)
-      .send({ name: 'Oat Milk', sectionId })
+      .send({ listId, name: 'Oat Milk', sectionId })
       .expect(201);
     expect(succeeded.body.item.name).toBe('Oat Milk');
 
@@ -203,18 +233,18 @@ describe('Idempotency-Key replay', () => {
     const key = 'shared-command-key';
 
     const mine = await agent(app)
-      .post(`/lists/${listId}/items`)
+      .post('/lists/items/add')
       .set('Idempotency-Key', key)
-      .send({ name: 'Milk', sectionId })
+      .send({ listId, name: 'Milk', sectionId })
       .expect(201);
 
     const theirs = await agentAs(app, {
       userId: TEST_USER_ID_2,
       email: 'test2@grocerun.test',
     })
-      .post(`/lists/${listId}/items`)
+      .post('/lists/items/add')
       .set('Idempotency-Key', key)
-      .send({ name: 'Eggs', sectionId })
+      .send({ listId, name: 'Eggs', sectionId })
       .expect(201);
 
     expect(theirs.body.id).not.toBe(mine.body.id);
@@ -226,15 +256,15 @@ describe('Idempotency-Key replay', () => {
 
   it('handles concurrent duplicate delivery without duplicating rows', async () => {
     const key = 'cmd-concurrent-add';
-    const payload = { name: 'Concurrent Milk', sectionId };
+    const payload = { listId, name: 'Concurrent Milk', sectionId };
 
     const [a, b] = await Promise.all([
       agent(app)
-        .post(`/lists/${listId}/items`)
+        .post('/lists/items/add')
         .set('Idempotency-Key', key)
         .send(payload),
       agent(app)
-        .post(`/lists/${listId}/items`)
+        .post('/lists/items/add')
         .set('Idempotency-Key', key)
         .send(payload),
     ]);
@@ -245,6 +275,43 @@ describe('Idempotency-Key replay', () => {
     expect(await db(app).listItem.count({ where: { listId } })).toBe(1);
     expect(
       await db(app).item.count({ where: { storeId, name: 'Concurrent Milk', deleted: false } }),
+    ).toBe(1);
+  });
+
+  it('prunes processed commands older than 7 days on an idempotent request', async () => {
+    const expiredKey = 'expired-command-key';
+    await db(app).processedCommand.create({
+      data: {
+        userId: 'test-user-id',
+        key: expiredKey,
+        statusCode: 200,
+        responseJson: JSON.stringify({ success: true }),
+        createdAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+      },
+    });
+
+    // The lazy prune is throttled per process; reset the window so this request
+    // is guaranteed to schedule it.
+    (app.get(IdempotencyService) as unknown as { lastPruneAt: number }).lastPruneAt = 0;
+
+    const key = 'cmd-after-prune';
+    await agent(app)
+      .post('/lists/items/add')
+      .set('Idempotency-Key', key)
+      .send({ listId, name: 'Prune Milk', sectionId })
+      .expect(201);
+
+    await vi.waitFor(async () => {
+      expect(
+        await db(app).processedCommand.count({
+          where: { userId: 'test-user-id', key: expiredKey },
+        }),
+      ).toBe(0);
+    });
+
+    // Fresh rows (the request just persisted above) are retained.
+    expect(
+      await db(app).processedCommand.count({ where: { userId: 'test-user-id', key } }),
     ).toBe(1);
   });
 });

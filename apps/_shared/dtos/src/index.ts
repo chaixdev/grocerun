@@ -76,18 +76,6 @@ export const UpdateQuantitySchema = z.object({
 
 export type UpdateQuantityDto = z.infer<typeof UpdateQuantitySchema>;
 
-export const RemoveItemSchema = z.object({
-  listItemId: z.string().min(1, "Item ID is required"),
-});
-
-export type RemoveItemDto = z.infer<typeof RemoveItemSchema>;
-
-export const ListIdSchema = z.object({
-  listId: z.string().min(1, "List ID is required"),
-});
-
-export type ListIdDto = z.infer<typeof ListIdSchema>;
-
 // Sections Domain
 export const CreateSectionSchema = z.object({
   name: z.string().min(1, "Name is required"),

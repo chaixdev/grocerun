@@ -89,14 +89,93 @@ export function invalidateSyncCollections(
 
 /**
  * Durable teardown for a revoked/left/deleted household (AC-009). Removes the
- * household record, its stores, and the household overview instead of merely
- * marking them stale, so revoked data can never be rendered from cache.
+ * household record, its stores, every store-derived catalog/section/list cache,
+ * the cached list details, and the household overview instead of merely marking
+ * them stale, so revoked data can never be rendered from cache.
+ *
+ * Store/list ownership is resolved from the cached household overview, the
+ * household's store list, and any cached store detail tagged with the
+ * household, because query keys are not household-scoped below the store level.
  */
 export function purgeHouseholdQueries(
   queryClient: QueryClient,
   householdId: string,
 ): void {
+  const storeIds = new Set<string>()
+  const listIds = new Set<string>()
+
+  const addStoreIds = (value: unknown) => {
+    if (!Array.isArray(value)) return
+    for (const store of value) {
+      if (
+        typeof store === 'object'
+        && store !== null
+        && typeof (store as { id?: unknown }).id === 'string'
+      ) {
+        storeIds.add((store as { id: string }).id)
+      }
+    }
+  }
+
+  addStoreIds(queryClient.getQueryData(queryKeys.stores(householdId)))
+
+  const overview = queryClient.getQueryData<Array<{
+    id: string
+    stores?: Array<{ id: string; lists?: Array<{ id: string }> }>
+  }>>(queryKeys.householdOverview())
+  if (Array.isArray(overview)) {
+    for (const household of overview) {
+      if (household?.id !== householdId) continue
+      for (const store of household.stores ?? []) {
+        storeIds.add(store.id)
+        for (const list of store.lists ?? []) listIds.add(list.id)
+      }
+    }
+  }
+
+  for (const query of queryClient.getQueryCache().getAll()) {
+    const key = query.queryKey
+    if (key[0] !== 'grocerun') continue
+
+    if (key[1] === 'stores' && key[2] === 'detail') {
+      const data = query.state.data as { id?: string; householdId?: string } | undefined
+      if (data?.householdId === householdId && typeof data.id === 'string') {
+        storeIds.add(data.id)
+      }
+      continue
+    }
+
+    if (
+      key[1] === 'lists'
+      && key[2] === 'by-store'
+      && typeof key[3] === 'string'
+      && storeIds.has(key[3])
+    ) {
+      const data = query.state.data as Array<{ id?: string }> | undefined
+      for (const list of data ?? []) {
+        if (typeof list?.id === 'string') listIds.add(list.id)
+      }
+      continue
+    }
+
+    if (key[1] === 'lists' && key[2] === 'detail' && typeof key[3] === 'string') {
+      const data = query.state.data as { store?: { id?: string } } | undefined
+      if (data?.store?.id && storeIds.has(data.store.id)) listIds.add(key[3])
+    }
+  }
+
   queryClient.removeQueries({ queryKey: queryKeys.household(householdId) })
+  queryClient.removeQueries({ queryKey: queryKeys.households() })
   queryClient.removeQueries({ queryKey: queryKeys.stores(householdId) })
   queryClient.removeQueries({ queryKey: queryKeys.householdOverview() })
+
+  for (const storeId of storeIds) {
+    queryClient.removeQueries({ queryKey: queryKeys.store(storeId) })
+    queryClient.removeQueries({ queryKey: queryKeys.items(storeId) })
+    queryClient.removeQueries({ queryKey: queryKeys.sections(storeId) })
+    queryClient.removeQueries({ queryKey: queryKeys.lists(storeId) })
+  }
+  for (const listId of listIds) {
+    queryClient.removeQueries({ queryKey: queryKeys.list(listId) })
+  }
 }

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   logout: vi.fn(),
   clearAllLocalData: vi.fn(),
   clearLocalData: vi.fn(),
+  clearOutbox: vi.fn(),
   navigate: vi.fn(),
   updateProfile: vi.fn(),
 }))
@@ -22,6 +23,7 @@ vi.mock('@/core/auth', () => ({
 
 vi.mock('@/core/outbox', () => ({
   useOutboxCommands: () => ({ pendingCount: mocks.pendingCount }),
+  useOutboxEngine: () => ({ clear: mocks.clearOutbox }),
 }))
 
 vi.mock('@/core/query', () => ({
@@ -51,6 +53,7 @@ describe('SettingsForm local data and logout', () => {
     mocks.pendingCount = 0
     mocks.clearAllLocalData.mockResolvedValue(undefined)
     mocks.clearLocalData.mockResolvedValue(undefined)
+    mocks.clearOutbox.mockResolvedValue(undefined)
     localStorage.clear()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
   })
@@ -91,6 +94,11 @@ describe('SettingsForm local data and logout', () => {
       'user-1',
       expect.objectContaining({ queryClient: expect.any(QueryClient) }),
     )
+    // The live outbox is cleared first so subscribers drop the pending pill (M-4).
+    expect(mocks.clearOutbox).toHaveBeenCalledOnce()
+    expect(mocks.clearOutbox.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.logout.mock.invocationCallOrder[0],
+    )
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     expect(mocks.clearAllLocalData.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.logout.mock.invocationCallOrder[0],
@@ -107,6 +115,7 @@ describe('SettingsForm local data and logout', () => {
     expect(screen.getByRole('alertdialog')).toBeVisible()
     expect(screen.getByText(/2 unsynced changes/i)).toBeVisible()
     expect(mocks.clearAllLocalData).not.toHaveBeenCalled()
+    expect(mocks.clearOutbox).not.toHaveBeenCalled()
     expect(mocks.logout).not.toHaveBeenCalled()
 
     await user.click(screen.getByTestId('logout-cancel'))

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   OutboxStore,
   outboxStoreName,
@@ -86,5 +86,22 @@ describe('outbox store', () => {
     const commands = await store.read()
     expect(commands).toHaveLength(1)
     expect(commands[0].householdId).toBe('h2')
+  })
+
+  it('notifies subscribers and resets the pending count when cleared', async () => {
+    const { storage } = createMemoryStorage()
+    const store = new OutboxStore({ storage, idFactory: sequenceIds('cmd-1') })
+    const listener = vi.fn()
+    const unsubscribe = store.subscribe(listener)
+
+    await store.enqueue(addItemInput())
+    listener.mockClear()
+
+    await store.clear()
+
+    expect(listener).toHaveBeenCalled()
+    await expect(store.getPendingCount()).resolves.toBe(0)
+
+    unsubscribe()
   })
 })

@@ -73,20 +73,21 @@ export function ListItemRow({
     const noteText = listItem.item.note?.trim() ?? null
     const [isNoteOpen, setIsNoteOpen] = useState(false)
 
-    // Optimistic checked state: flip immediately on tap without waiting for RxDB.
+    // Optimistic checked state: flip immediately on tap without waiting for the
+    // outbox flush and server refetch.
     const [optimisticChecked, setOptimisticChecked] = useState(listItem.isChecked)
     useEffect(() => {
         setOptimisticChecked(listItem.isChecked)
     }, [listItem.isChecked])
 
     // Optimistic quantity state: update immediately on tap so the stepper
-    // reflects the new value without waiting for the RxDB round-trip.
+    // reflects the new value without waiting for the overlay round-trip.
     const committedQty = isShoppingMode
         ? (listItem.purchasedQuantity ?? listItem.quantity)
         : listItem.quantity
     const [optimisticQty, setOptimisticQty] = useState(committedQty)
 
-    // When RxDB emits an updated value, sync the optimistic state.
+    // When the overlaid list detail emits an updated value, sync the state.
     useEffect(() => {
         setOptimisticQty(committedQty)
     }, [committedQty])
@@ -177,7 +178,7 @@ export function ListItemRow({
                                 return
                             }
                             // Optimistically update the displayed value immediately,
-                            // before the async RxDB write completes.
+                            // before the queued outbox write completes.
                             setOptimisticQty(qty)
                             // Shopping-mode quantity changes implicitly check the item.
                             if (isShoppingMode && !optimisticChecked) {

@@ -61,8 +61,8 @@ beforeEach(async () => {
 
 async function addItem(name = 'Cheese'): Promise<string> {
   const res = await agent(app)
-    .post(`/lists/${listId}/items`)
-    .send({ name, sectionId })
+    .post('/lists/items/add')
+    .send({ listId, name, sectionId })
     .expect(201);
   return res.body.id;
 }
@@ -87,13 +87,13 @@ describe('HOUSEHOLD_ACCESS_REVOKED (403)', () => {
     const outsider = await seedNonMember();
 
     const toggle = await agentAs(app, outsider)
-      .patch(`/lists/${listId}/items/${listItemId}`)
-      .send({ isChecked: true })
+      .patch('/lists/items/toggle')
+      .send({ listItemId, isChecked: true })
       .expect(403);
     expect(toggle.body.code).toBe('HOUSEHOLD_ACCESS_REVOKED');
 
     const remove = await agentAs(app, outsider)
-      .delete(`/lists/${listId}/items/${listItemId}`)
+      .delete(`/lists/items/${listItemId}`)
       .expect(403);
     expect(remove.body.code).toBe('HOUSEHOLD_ACCESS_REVOKED');
   });
@@ -113,8 +113,8 @@ describe('ITEM_NOT_FOUND (404)', () => {
 describe('LIST_ITEM_NOT_FOUND (404)', () => {
   it('returns the code for toggle, quantity, and delete on an unknown list item', async () => {
     const toggle = await agent(app)
-      .patch(`/lists/${listId}/items/does-not-exist`)
-      .send({ isChecked: true })
+      .patch('/lists/items/toggle')
+      .send({ listItemId: 'does-not-exist', isChecked: true })
       .expect(404);
     expect(toggle.body.code).toBe('LIST_ITEM_NOT_FOUND');
 
@@ -125,7 +125,7 @@ describe('LIST_ITEM_NOT_FOUND (404)', () => {
     expect(quantity.body.code).toBe('LIST_ITEM_NOT_FOUND');
 
     const remove = await agent(app)
-      .delete(`/lists/${listId}/items/does-not-exist`)
+      .delete('/lists/items/does-not-exist')
       .expect(404);
     expect(remove.body.code).toBe('LIST_ITEM_NOT_FOUND');
   });
@@ -137,14 +137,14 @@ describe('LIST_COMPLETED (400)', () => {
     await completeList();
 
     const add = await agent(app)
-      .post(`/lists/${listId}/items`)
-      .send({ name: 'After Complete', sectionId })
+      .post('/lists/items/add')
+      .send({ listId, name: 'After Complete', sectionId })
       .expect(400);
     expect(add.body.code).toBe('LIST_COMPLETED');
 
     const toggle = await agent(app)
-      .patch(`/lists/${listId}/items/${listItemId}`)
-      .send({ isChecked: true })
+      .patch('/lists/items/toggle')
+      .send({ listItemId, isChecked: true })
       .expect(400);
     expect(toggle.body.code).toBe('LIST_COMPLETED');
 
@@ -155,7 +155,7 @@ describe('LIST_COMPLETED (400)', () => {
     expect(quantity.body.code).toBe('LIST_COMPLETED');
 
     const remove = await agent(app)
-      .delete(`/lists/${listId}/items/${listItemId}`)
+      .delete(`/lists/items/${listItemId}`)
       .expect(400);
     expect(remove.body.code).toBe('LIST_COMPLETED');
   });
@@ -166,8 +166,8 @@ describe('LIST_ITEM_EXISTS (409)', () => {
     await addItem('Duplicate Item');
 
     const res = await agent(app)
-      .post(`/lists/${listId}/items`)
-      .send({ name: 'Duplicate Item', sectionId })
+      .post('/lists/items/add')
+      .send({ listId, name: 'Duplicate Item', sectionId })
       .expect(409);
 
     expect(res.body.code).toBe('LIST_ITEM_EXISTS');

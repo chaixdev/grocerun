@@ -319,6 +319,75 @@ describe('FIFO outbox flusher', () => {
     const remaining = await engine.getCommands()
     expect(remaining.map((command) => command.householdId)).toEqual(['household-2'])
   })
+
+  it('purges the remaining household queue and cached queries on HOUSEHOLD_ACCESS_REVOKED', async () => {
+    const store = makeStore()
+    const queryClient = createAppQueryClient()
+    const onRejected = vi.fn((_rejection: OutboxRejection) => {})
+    let calls = 0
+
+    const transport: OutboxTransport = async () => {
+      calls += 1
+      if (calls === 1) throw new OutboxRequestError('Revoked', 403, 'HOUSEHOLD_ACCESS_REVOKED')
+      return { success: true }
+    }
+
+    // Seed the caches a revoked household would otherwise keep rendering.
+    queryClient.setQueryData(queryKeys.households(), [{ id: 'household-1' }])
+    queryClient.setQueryData(queryKeys.household('household-1'), { id: 'household-1' })
+    queryClient.setQueryData(queryKeys.householdOverview(), [{
+      id: 'household-1',
+      stores: [{ id: 'store-1', lists: [{ id: 'list-1' }] }],
+    }])
+    queryClient.setQueryData(queryKeys.store('store-1'), {
+      id: 'store-1',
+      name: 'Market',
+      householdId: 'household-1',
+    })
+    queryClient.setQueryData(queryKeys.items('store-1'), [])
+    queryClient.setQueryData(queryKeys.sections('store-1'), [])
+    queryClient.setQueryData(queryKeys.list('list-1'), { id: 'list-1', items: [] })
+
+    const engine = makeEngine(store, { transport, queryClient, onRejected })
+    await engine.enqueue(addItemInput())
+    await engine.enqueue(toggleInput('li-1', true))
+    await engine.enqueue({
+      type: 'ADD_ITEM',
+      listId: 'list-2',
+      householdId: 'household-2',
+      payload: {
+        listId: 'list-2',
+        name: 'Bread',
+        quantity: 1,
+        itemId: 'client-item-2',
+        listItemId: 'client-list-item-2',
+        sectionId: 'section-1',
+      },
+    })
+
+    const outcome = await engine.flush()
+
+    // Only the unrelated household's command is replayed; the revoked
+    // household's queue is dropped after a single rejection notification.
+    expect(calls).toBe(2)
+    expect(outcome).toMatchObject({ status: 'drained', processed: 1 })
+    expect(onRejected).toHaveBeenCalledTimes(1)
+    expect((onRejected.mock.calls[0][0].error as OutboxRequestError).code)
+      .toBe('HOUSEHOLD_ACCESS_REVOKED')
+    expect(await engine.getPendingCount()).toBe(0)
+
+    for (const key of [
+      queryKeys.households(),
+      queryKeys.household('household-1'),
+      queryKeys.householdOverview(),
+      queryKeys.store('store-1'),
+      queryKeys.items('store-1'),
+      queryKeys.sections('store-1'),
+      queryKeys.list('list-1'),
+    ]) {
+      expect(queryClient.getQueryData(key)).toBeUndefined()
+    }
+  })
 })
 
 describe('drainOutboxForList (Complete Trip gate)', () => {

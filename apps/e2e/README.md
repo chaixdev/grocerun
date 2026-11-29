@@ -6,7 +6,7 @@ lower layers (server integration, web component, unit).
 
 ## Current State (2026-11-29)
 
-19 Playwright tests across 6 spec files, run against the **production build** served by
+21 Playwright tests across 6 spec files, run against the **production build** served by
 `vite preview` so the offline/PWA journeys exercise the real service-worker app shell.
 
 The harness uses a test-auth bypass: a test JWT is injected into
@@ -23,7 +23,7 @@ DB fixtures are seeded via REST API and reset between tests.
 |------|-------|----------|
 | `smoke.spec.ts` | 3 | Login heading, generic `Sign in` button, root loads without crash |
 | `list-journey.spec.ts` | 5 | Store navigation, list creation, add item (section dialog), duplicate handling, Go Shopping enable |
-| `shopping-journey.spec.ts` | 6 | Start shopping, check items, checked count, Finish/Complete, Trip Summary missing items, Resume/Cancel, two-member convergence |
+| `shopping-journey.spec.ts` | 7 | Start shopping, check items, checked count, Finish/Complete, Trip Summary missing items, Resume/Cancel, two-member convergence |
 | `offline-outbox.spec.ts` | 3 | Offline queue + pending pill, offline cold reload, reconnect drain, offline add replay, `LIST_COMPLETED` rejection toast + reconciliation |
 | `revocation.spec.ts` | 2 | Removed member loses cached household + queued edit, account switch never renders/replays the previous account's outbox |
 | `account-switch.spec.ts` | 1 | Account A's private store never renders for account B in one profile |

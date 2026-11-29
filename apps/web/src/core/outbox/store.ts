@@ -287,7 +287,12 @@ export class OutboxStore {
   }
 
   clear(): Promise<void> {
-    return this.withLock(() => this.discard())
+    return this.withLock(async () => {
+      await this.discard()
+      // Notify subscribers so the "N changes pending" pill resets immediately
+      // after "Clear local cache & resync" / logout (AC-007).
+      this.emit()
+    })
   }
 }
 

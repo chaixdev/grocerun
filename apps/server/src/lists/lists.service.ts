@@ -108,6 +108,23 @@ export class ListsService {
     private sseSyncBroadcast: SseSyncBroadcastService,
   ) {}
 
+  /**
+   * Returns the client-supplied ID when it is free, otherwise `undefined` so
+   * Prisma generates a fresh `cuid()`. A collision with a row in another
+   * store/list must never surface as a `P2002` (which the outbox would retry
+   * forever); the outbox remaps the canonical ID from the response.
+   */
+  private async availableClientId(
+    clientId: string | undefined,
+    findById: (id: string) => Promise<{ id: string } | null>,
+  ): Promise<string | undefined> {
+    if (!clientId) {
+      return undefined;
+    }
+    const collision = await findById(clientId);
+    return collision ? undefined : clientId;
+  }
+
   async createList(dto: CreateListDto, userId: string) {
     await this.access.verifyStoreAccess(dto.storeId, userId);
 
@@ -144,7 +161,8 @@ export class ListsService {
       orderBy: { createdAt: 'desc' },
       include: {
         _count: {
-          select: { items: true },
+          // Soft-deleted rows stay in the table, but must not inflate the badge.
+          select: { items: { where: { deleted: false } } },
         },
       },
     });
@@ -287,9 +305,18 @@ export class ListsService {
             });
           }
 
+          // A client ID can collide with a row in another store (offline
+          // outbox commands carry client-generated cuids). Never fail the add:
+          // fall back to a server-generated cuid and let the outbox remap the
+          // canonical ID returned in the response.
+          const itemIdForCreate = await this.availableClientId(
+            clientItemId,
+            (id) => tx.item.findUnique({ where: { id }, select: { id: true } }),
+          );
+
           item = await tx.item.create({
             data: {
-              ...(clientItemId ? { id: clientItemId } : {}),
+              ...(itemIdForCreate ? { id: itemIdForCreate } : {}),
               name,
               storeId: list.storeId,
               sectionId: sectionId ?? null,
@@ -347,9 +374,14 @@ export class ListsService {
           return { statusCode: 201, body: restored };
         }
 
+        const listItemIdForCreate = await this.availableClientId(
+          clientListItemId,
+          (id) => tx.listItem.findUnique({ where: { id }, select: { id: true } }),
+        );
+
         const created = await tx.listItem.create({
           data: {
-            ...(clientListItemId ? { id: clientListItemId } : {}),
+            ...(listItemIdForCreate ? { id: listItemIdForCreate } : {}),
             listId,
             itemId: item.id,
             quantity,
@@ -364,56 +396,6 @@ export class ListsService {
 
     if (storeId) {
       this.sseSyncBroadcast.byStore(storeId, SYNC_CHANGE.listItemWithItem, 'list-mutation');
-    }
-
-    return result;
-  }
-
-  async updateListItem(
-    listId: string,
-    listItemId: string,
-    dto: ListItemPatch,
-    userId: string,
-    idempotencyKey?: string,
-  ): Promise<CommandResult<{ success: boolean }>> {
-    let storeId = '';
-
-    const result = await this.idempotency.execute<{ success: boolean }>(
-      userId,
-      idempotencyKey,
-      async (tx) => {
-        const list = await tx.list.findFirst({
-          where: { id: listId, deleted: false },
-        });
-        if (!list) {
-          throw listNotFound();
-        }
-
-        await this.access.verifyStoreAccess(list.storeId, userId, tx);
-        storeId = list.storeId;
-
-        if (list.status === 'COMPLETED') {
-          throw listCompleted();
-        }
-
-        const listItem = await tx.listItem.findFirst({
-          where: { id: listItemId, listId, deleted: false },
-        });
-        if (!listItem) {
-          throw listItemNotFound();
-        }
-
-        await tx.listItem.update({
-          where: { id: listItemId },
-          data: buildListItemUpdate(dto, listItem),
-        });
-
-        return { statusCode: 200, body: { success: true } };
-      },
-    );
-
-    if (storeId) {
-      this.sseSyncBroadcast.byStore(storeId, SYNC_CHANGE.listItem, 'list-mutation');
     }
 
     return result;
@@ -513,7 +495,6 @@ export class ListsService {
     listItemId: string,
     userId: string,
     idempotencyKey?: string,
-    expectedListId?: string,
   ): Promise<CommandResult<{ success: boolean }>> {
     let storeId = '';
 
@@ -523,10 +504,7 @@ export class ListsService {
       async (tx) => {
         // Look up tombstones too so a retried DELETE converges to success.
         const listItem = await tx.listItem.findFirst({
-          where: {
-            id: listItemId,
-            ...(expectedListId ? { listId: expectedListId } : {}),
-          },
+          where: { id: listItemId },
           include: { list: true },
         });
         if (!listItem) {

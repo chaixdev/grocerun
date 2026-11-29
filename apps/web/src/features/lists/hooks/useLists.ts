@@ -1,14 +1,25 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import type { QueryClient } from '@tanstack/react-query'
 import { api } from '@/core/lib/api'
 import { queryKeys, requireOnline } from '@/core/query'
 import { useEnqueueCommand, useOutboxEngine } from '@/core/outbox'
 import { networkAwareErrorToast } from '@/core/lib/error-toast'
 import { toast } from 'sonner'
+import type { ListDetail } from './useListQueries'
 
 export { useAddItem } from './useAddItem'
 
 /** Bounded wait for queued list edits to flush before `Complete Trip`. */
 export const COMPLETE_TRIP_DRAIN_TIMEOUT_MS = 15_000
+
+/**
+ * Resolve the owning household from the cached list detail so every queued
+ * command can be purged when access is revoked (AC-009, EC-006).
+ */
+function cachedHouseholdId(queryClient: QueryClient, listId: string): string | undefined {
+  const detail = queryClient.getQueryData<ListDetail>(queryKeys.list(listId))
+  return detail?.store.householdId
+}
 
 interface ServerList {
   id: string
@@ -51,10 +62,12 @@ interface ToggleItemInput {
 
 export function useToggleItem() {
   const enqueue = useEnqueueCommand()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: ToggleItemInput) => enqueue({
       type: 'TOGGLE_ITEM',
       listId: input.listId,
+      householdId: cachedHouseholdId(queryClient, input.listId),
       payload: {
         listId: input.listId,
         listItemId: input.itemId,
@@ -77,10 +90,12 @@ interface UpdateQuantityInput {
 
 export function useUpdateItemQuantity() {
   const enqueue = useEnqueueCommand()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: UpdateQuantityInput) => enqueue({
       type: 'UPDATE_QUANTITY',
       listId: input.listId,
+      householdId: cachedHouseholdId(queryClient, input.listId),
       payload: {
         listId: input.listId,
         listItemId: input.listItemId,
@@ -94,10 +109,12 @@ export function useUpdateItemQuantity() {
 
 export function useRemoveItem() {
   const enqueue = useEnqueueCommand()
+  const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (input: { listItemId: string; listId: string }) => enqueue({
       type: 'REMOVE_ITEM',
       listId: input.listId,
+      householdId: cachedHouseholdId(queryClient, input.listId),
       payload: { listId: input.listId, listItemId: input.listItemId },
     }),
     onSuccess: () => toast.success('Item removed'),

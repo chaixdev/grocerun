@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/core/lib/api'
 import { queryKeys } from '@/core/query'
 import { applyOutboxOverlay, useOutboxCommands } from '@/core/outbox'
+import { useStoreCatalog } from './data-access'
 
 // ----- Types -----
 
@@ -46,6 +47,8 @@ export interface ListDetail {
   store: {
     id: string
     name: string
+    /** Owning household, carried so queued commands can be purged on revocation. */
+    householdId: string
     sections: ListDetailSection[]
   }
   items: ListDetailListItem[]
@@ -62,6 +65,10 @@ export function useStoreLists(storeId: string) {
  * Server list detail projected through the pending command outbox so offline
  * add/toggle/quantity/remove/edit stay visible without overwriting server
  * truth in the cache (AC-002, AC-004, EC-004).
+ *
+ * Once the owning store is known, the store catalog is also subscribed to so
+ * opening a list online persists `queryKeys.items(storeId)` for offline
+ * autocomplete and offline add/catalog lookups (AC-001).
  */
 export function useListDetail(listId: string) {
   const { commands } = useOutboxCommands()
@@ -69,6 +76,10 @@ export function useListDetail(listId: string) {
     queryKey: queryKeys.list(listId),
     queryFn: () => api.get<ListDetail>(`/lists/${listId}`),
   })
+
+  // Subscribing (not just prefetching) keeps the catalog warm on SSE-driven
+  // refetches and persists it through the account query cache.
+  useStoreCatalog(query.data?.store.id)
 
   const data = useMemo(
     () => applyOutboxOverlay(query.data, commands),

@@ -29,7 +29,8 @@ export class HouseholdOverviewService {
               orderBy: { updatedAt: 'desc' },
               include: {
                 _count: {
-                  select: { items: true }
+                  // Soft-deleted rows stay in the table, but must not inflate the badge.
+                  select: { items: { where: { deleted: false } } }
                 }
               }
             }

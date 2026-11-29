@@ -148,7 +148,7 @@ export async function refreshAccessToken(): Promise<string | null> {
 
 /**
  * Returns the current user's `sub` claim, or null if not authenticated.
- * Needed by GROCERUN-62 for account-scoped RxDB.
+ * Used to scope the persisted query cache and command outbox per account.
  */
 export function getAccountKey(): string | null {
   const testToken = getTestToken()

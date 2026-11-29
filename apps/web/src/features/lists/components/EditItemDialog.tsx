@@ -54,7 +54,7 @@ export function EditItemDialog({ item, sections, listId, open, onOpenChange, onS
     // No useEffect to sync form state from props — the parent passes
     // key={editingItem.id} which remounts this component when switching
     // items, re-running the useState initializers above. This prevents
-    // RxDB subscription re-renders from wiping in-progress edits.
+    // background query refetches from wiping in-progress edits.
 
     const handleSave = () => {
         if (!name.trim()) return

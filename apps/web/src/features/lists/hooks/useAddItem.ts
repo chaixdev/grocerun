@@ -1,7 +1,12 @@
 import { useCallback, useRef, useState } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { queryKeys } from "@/core/query"
-import { useEnqueueCommand } from "@/core/outbox"
+import {
+  applyCatalogOverlay,
+  applyOutboxOverlay,
+  useEnqueueCommand,
+  useOutboxCommands,
+} from "@/core/outbox"
 import type { ListDetail, ListDetailListItem } from "./useListQueries"
 
 type AddItemResult =
@@ -56,6 +61,7 @@ function normalized(name: string): string {
  */
 export function useAddItem(config?: AddItemConfig) {
   const enqueue = useEnqueueCommand()
+  const { commands } = useOutboxCommands()
   const queryClient = useQueryClient()
   const [isPending, setIsPending] = useState(false)
   const configRef = useRef(config)
@@ -67,7 +73,11 @@ export function useAddItem(config?: AddItemConfig) {
       return { status: 'ERROR', error: 'Item name is required' }
     }
 
-    const detail = queryClient.getQueryData<ListDetail>(queryKeys.list(data.listId))
+    // Project pending offline commands onto the cached server reads, otherwise
+    // a second offline add of the same name bypasses `ALREADY_EXISTS` and a
+    // queued add is invisible to the catalog match (AC-004, EC-001).
+    const cachedDetail = queryClient.getQueryData<ListDetail>(queryKeys.list(data.listId))
+    const detail = applyOutboxOverlay(cachedDetail, commands)
     let catalogMatch: CachedCatalogItem | undefined
 
     if (detail) {
@@ -76,9 +86,10 @@ export function useAddItem(config?: AddItemConfig) {
       )
       if (existing) return { status: 'ALREADY_EXISTS' }
 
-      const catalog = queryClient.getQueryData<CachedCatalogItem[]>(
+      const cachedCatalog = queryClient.getQueryData<CachedCatalogItem[]>(
         queryKeys.items(detail.store.id),
       )
+      const catalog = applyCatalogOverlay(cachedCatalog, commands) ?? cachedCatalog
       catalogMatch = catalog?.find(
         (catalogItem) => normalized(catalogItem.name) === normalized(name),
       )
@@ -96,6 +107,7 @@ export function useAddItem(config?: AddItemConfig) {
     await enqueue({
       type: 'ADD_ITEM',
       listId: data.listId,
+      householdId: detail?.store.householdId,
       payload: {
         listId: data.listId,
         name,
@@ -125,7 +137,7 @@ export function useAddItem(config?: AddItemConfig) {
         },
       },
     }
-  }, [enqueue, queryClient])
+  }, [commands, enqueue, queryClient])
 
   const mutateAsync = useCallback(
     async (data: AddItemInput, callbacks?: Callbacks<AddItemResult>) => {

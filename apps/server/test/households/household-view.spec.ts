@@ -1,12 +1,11 @@
 /**
- * Behaviour 1.1 — enriched household read views.
+ * Behaviour 1.1 — enriched household read view consumed by the settings screen
+ * (`useSettingsHouseholds()` → `GET /households`).
  *
  * Covers:
- *   1. GET /households/:householdId returns active members + active invitations.
- *   2. GET /households/:householdId returns 403 HOUSEHOLD_ACCESS_REVOKED for non-members.
- *   3. GET /households/:householdId/items returns active items across the
- *      household's stores, sorted by name, excluding soft-deleted and foreign rows.
- *   4. GET /households/:householdId/items returns 403 for non-members.
+ *   1. GET /households returns active members + active invitations per household.
+ *   2. GET /households omits households the caller is not a member of.
+ *   3. GET /households is reachable under the /api/v1 prefix.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { INestApplication } from '@nestjs/common';
@@ -24,8 +23,6 @@ import {
 
 let app: INestApplication;
 let householdId: string;
-let storeId: string;
-let sectionId: string;
 
 beforeAll(async () => {
   app = await createTestApp();
@@ -48,18 +45,6 @@ beforeEach(async () => {
     where: { id: householdId },
     data: { users: { set: [{ id: fixtures.userId }] } },
   });
-
-  const storeRes = await agent(app)
-    .post('/stores')
-    .send({ name: 'Household View Store', householdId })
-    .expect(201);
-  storeId = storeRes.body.id;
-
-  const sectionRes = await agent(app)
-    .post('/sections')
-    .send({ name: 'Pantry', storeId })
-    .expect(201);
-  sectionId = sectionRes.body.id;
 });
 
 async function seedNonMember(): Promise<{ userId: string; email: string }> {
@@ -72,7 +57,7 @@ async function seedNonMember(): Promise<{ userId: string; email: string }> {
   return identity;
 }
 
-describe('GET /households/:householdId (enriched view)', () => {
+describe('GET /households (enriched view)', () => {
   it('returns active members and active invitations', async () => {
     await db(app).user.upsert({
       where: { id: 'household-view-member-2' },
@@ -116,15 +101,16 @@ describe('GET /households/:householdId (enriched view)', () => {
       },
     });
 
-    const res = await agent(app).get(`/households/${householdId}`).expect(200);
+    const res = await agent(app).get('/households').expect(200);
 
-    expect(res.body.id).toBe(householdId);
-    expect(res.body.members.map((m: { userId: string }) => m.userId).sort()).toEqual([
+    const household = res.body.find((row: { id: string }) => row.id === householdId);
+    expect(household).toBeDefined();
+    expect(household.members.map((m: { userId: string }) => m.userId).sort()).toEqual([
       'household-view-member-2',
       'test-user-id',
     ]);
     expect(
-      res.body.members.find((m: { userId: string }) => m.userId === 'household-view-member-2'),
+      household.members.find((m: { userId: string }) => m.userId === 'household-view-member-2'),
     ).toMatchObject({
       userId: 'household-view-member-2',
       name: 'Member Two',
@@ -132,128 +118,29 @@ describe('GET /households/:householdId (enriched view)', () => {
       image: 'https://example.test/avatar-2.png',
     });
 
-    expect(res.body.invitations).toHaveLength(1);
-    expect(res.body.invitations[0]).toMatchObject({
+    expect(household.invitations).toHaveLength(1);
+    expect(household.invitations[0]).toMatchObject({
       id: activeInvitation.id,
       token: 'ACTIVEINV1',
       status: 'ACTIVE',
     });
   });
 
-  it('returns 403 HOUSEHOLD_ACCESS_REVOKED for a non-member', async () => {
+  it('omits households the caller is not a member of', async () => {
     const outsider = await seedNonMember();
 
-    const res = await agentAs(app, outsider)
-      .get(`/households/${householdId}`)
-      .expect(403);
+    const res = await agentAs(app, outsider).get('/households').expect(200);
 
-    expect(res.body.code).toBe('HOUSEHOLD_ACCESS_REVOKED');
-    expect(res.body.message).toBe('Access denied');
-  });
-
-  it('returns 404 for a non-existent household', async () => {
-    const res = await agent(app).get('/households/does-not-exist').expect(404);
-    expect(res.body.code).toBe('NOT_FOUND');
-  });
-});
-
-describe('GET /households/:householdId/items', () => {
-  it('returns active household items sorted by name across stores', async () => {
-    const otherStoreRes = await agent(app)
-      .post('/stores')
-      .send({ name: 'Second Household Store', householdId })
-      .expect(201);
-
-    const foreignUser = await db(app).user.upsert({
-      where: { id: 'household-view-foreign-owner' },
-      update: {},
-      create: {
-        id: 'household-view-foreign-owner',
-        email: 'foreign-owner@grocerun.test',
-        name: 'Foreign Owner',
-      },
-    });
-    const foreignHousehold = await db(app).household.create({
-      data: {
-        id: 'household-view-foreign-household',
-        name: 'Foreign Household',
-        ownerId: foreignUser.id,
-        users: { connect: { id: foreignUser.id } },
-      },
-    });
-    const foreignStore = await db(app).store.create({
-      data: {
-        id: 'household-view-foreign-store',
-        name: 'Foreign Store',
-        householdId: foreignHousehold.id,
-      },
-    });
-
-    await db(app).item.createMany({
-      data: [
-        {
-          id: 'hh-item-zucchini',
-          name: 'Zucchini',
-          storeId,
-          sectionId,
-          defaultUnit: 'pcs',
-          purchaseCount: 1,
-        },
-        {
-          id: 'hh-item-apples',
-          name: 'Apples',
-          storeId: otherStoreRes.body.id,
-          defaultUnit: 'kg',
-          purchaseCount: 5,
-        },
-        {
-          id: 'hh-item-bread',
-          name: 'Bread',
-          storeId,
-          purchaseCount: 3,
-          deleted: true,
-          deletedAt: new Date(),
-        },
-        {
-          id: 'hh-item-foreign',
-          name: 'Caviar',
-          storeId: foreignStore.id,
-          purchaseCount: 10,
-        },
-      ],
-    });
-
-    const res = await agent(app)
-      .get(`/households/${householdId}/items`)
-      .expect(200);
-
-    expect(res.body.map((i: { id: string }) => i.id)).toEqual([
-      'hh-item-apples',
-      'hh-item-zucchini',
-    ]);
-    expect(res.body[0]).toMatchObject({
-      id: 'hh-item-apples',
-      name: 'Apples',
-      storeId: otherStoreRes.body.id,
-      defaultUnit: 'kg',
-    });
-  });
-
-  it('returns 403 HOUSEHOLD_ACCESS_REVOKED for a non-member', async () => {
-    const outsider = await seedNonMember();
-
-    const res = await agentAs(app, outsider)
-      .get(`/households/${householdId}/items`)
-      .expect(403);
-
-    expect(res.body.code).toBe('HOUSEHOLD_ACCESS_REVOKED');
+    expect(res.body).toEqual([]);
   });
 
   it('is reachable under the /api/v1 prefix', async () => {
     const token = makeTestToken();
-    await supertest(app.getHttpServer())
-      .get(`/api/v1/households/${householdId}/items`)
+    const res = await supertest(app.getHttpServer())
+      .get('/api/v1/households')
       .set('Authorization', `Bearer ${token}`)
       .expect(200);
+
+    expect(res.body.map((row: { id: string }) => row.id)).toContain(householdId);
   });
 });

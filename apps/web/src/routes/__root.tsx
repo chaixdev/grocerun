@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Outlet, createRootRoute, Link } from '@tanstack/react-router'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import type { QueryClient } from '@tanstack/react-query'
@@ -18,6 +18,7 @@ import {
   hasDurableIdentity,
   isTestMode as checkTestMode,
   readDurableIdentity,
+  refreshAccessToken,
   useAuth,
   useLiveAuth,
   type UseAuthState,
@@ -131,8 +132,10 @@ function RootLayout() {
 
 /**
  * Chooses between the offline durable-identity shell and the live OIDC gate.
- * The offline decision is taken once at cold boot; an `online` event hands the
- * tree back to the live gate so token refresh runs before any outbox flush.
+ * The offline decision is taken once at cold boot. When connectivity returns,
+ * the transition is coordinated here instead of inside the offline shell: the
+ * live session is renewed first so the tree is not unmounted mid-outbox-flush
+ * with an uninitialized OIDC runtime (M-5).
  */
 function LiveRoot() {
   const [offlineBoot] = useState(
@@ -140,10 +143,30 @@ function LiveRoot() {
   )
   const [useOfflineShell, setUseOfflineShell] = useState(offlineBoot)
   const [offlineIdentity] = useState(() => (offlineBoot ? readDurableIdentity() : null))
+  const reloadRequestedRef = useRef(false)
 
   useEffect(() => {
     if (!useOfflineShell) return
-    const handleOnline = () => setUseOfflineShell(false)
+
+    const handleOnline = () => {
+      void (async () => {
+        // Hand the tree back only once the live session is usable, so the
+        // OutboxProvider flush that follows has a fresh access token.
+        const token = await refreshAccessToken()
+        if (token) {
+          setUseOfflineShell(false)
+          return
+        }
+        // `bootstrapOidc()` never settled during the offline cold boot, so the
+        // live gate cannot take over in place. A clean reload boots it with a
+        // network connection instead of racing an uncoordinated unmount.
+        if (!reloadRequestedRef.current) {
+          reloadRequestedRef.current = true
+          window.location.reload()
+        }
+      })()
+    }
+
     window.addEventListener('online', handleOnline)
     return () => window.removeEventListener('online', handleOnline)
   }, [useOfflineShell])

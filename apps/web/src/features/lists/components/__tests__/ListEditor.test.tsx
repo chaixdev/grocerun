@@ -66,6 +66,7 @@ const shoppingList: ListDetail = {
   store: {
     id: 'store-1',
     name: 'Market',
+    householdId: 'household-1',
     sections: [],
   },
   items: [buildListItem({ listId: 'list-1' })],

@@ -37,7 +37,7 @@ import {
 import { useAuth } from "@/core/auth"
 import { ChevronDown, ChevronRight, LogOut, RefreshCw } from "lucide-react"
 import { clearAllLocalData, useClearLocalData } from "@/core/query"
-import { useOutboxCommands } from "@/core/outbox"
+import { useOutboxCommands, useOutboxEngine } from "@/core/outbox"
 import { Checkbox } from "@/components/ui/checkbox"
 import { UpdateProfileSchema, type UpdateProfileDto } from "@grocerun/dto"
 import { InvitationManager } from "@/features/households"
@@ -59,6 +59,7 @@ export function SettingsForm({ user, households, invitationTimeoutMinutes }: Set
     const { logout: authLogout, accountKey } = useAuth()
     const queryClient = useQueryClient()
     const { pendingCount } = useOutboxCommands()
+    const engine = useOutboxEngine()
     const clearLocalData = useClearLocalData()
     const [mounted, setMounted] = useState(false)
     const updateProfile = useUpdateProfile()
@@ -87,6 +88,9 @@ export function SettingsForm({ user, households, invitationTimeoutMinutes }: Set
 
     async function onLogout() {
         try {
+            // Reset the live outbox first so subscribers drop the pending count
+            // before the shell unmounts (M-4).
+            await engine.clear()
             await clearAllLocalData(accountKey, { queryClient })
         } catch (err) {
             console.error('Failed to clear local data during logout:', err)

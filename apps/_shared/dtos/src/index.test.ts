@@ -14,7 +14,6 @@ import {
   AddItemSchema,
   ToggleItemSchema,
   UpdateQuantitySchema,
-  RemoveItemSchema,
   UpdateItemSchema,
   SearchItemsSchema,
   GetTopItemsSchema,
@@ -172,16 +171,6 @@ describe('UpdateQuantitySchema', () => {
 
   it('rejects missing listItemId', () => {
     expectParseError(UpdateQuantitySchema, { quantity: 3 });
-  });
-});
-
-describe('RemoveItemSchema', () => {
-  it('accepts valid input', () => {
-    expectParseSuccess(RemoveItemSchema, { listItemId: 'li-1' });
-  });
-
-  it('rejects empty listItemId', () => {
-    expectParseError(RemoveItemSchema, { listItemId: '' });
   });
 });
 

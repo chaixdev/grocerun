@@ -1,7 +1,7 @@
 /**
  * Diagnostics event bus for sync debugging.
  *
- * A simple typed pub/sub that the RxDB replication layer emits into and the
+ * A simple typed pub/sub that the foreground SSE sync stream emits into and the
  * diagnostics overlay subscribes to. The bus exists as a singleton regardless
  * of whether the overlay is visible — emitting into an empty bus is a no-op.
  *

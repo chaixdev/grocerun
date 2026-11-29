@@ -1,7 +1,6 @@
 import { Injectable, ForbiddenException, NotFoundException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma.service';
-import { AccessService } from '../shared/access.service';
 import { SseBroadcastService } from '../sync/sse-broadcast.service';
 import { SseSyncBroadcastService } from '../shared/sse-sync-broadcast.service';
 import { CreateHouseholdDto, UpdateHouseholdDto } from './dto/household.dto';
@@ -38,7 +37,6 @@ type HouseholdViewRow = Prisma.HouseholdGetPayload<{
 export class HouseholdsService {
   constructor(
     private prisma: PrismaService,
-    private access: AccessService,
     private sseBroadcast: SseBroadcastService,
     private sseSyncBroadcast: SseSyncBroadcastService,
   ) {}
@@ -79,50 +77,6 @@ export class HouseholdsService {
     });
 
     return households.map((household) => this.toHouseholdView(household));
-  }
-
-  async getHousehold(householdId: string, userId: string) {
-    await this.access.verifyHouseholdAccess(householdId, userId);
-
-    const household = await this.prisma.household.findFirst({
-      where: { id: householdId, deleted: false },
-      include: householdViewInclude,
-    });
-
-    if (!household) {
-      throw new NotFoundException('Household not found');
-    }
-
-    return this.toHouseholdView(household);
-  }
-
-  /**
-   * Active catalog items across every store in the household, sorted by name.
-   * Used to prefetch the offline catalog without a per-store round-trip.
-   */
-  async getHouseholdItems(householdId: string, userId: string) {
-    await this.access.verifyHouseholdAccess(householdId, userId);
-
-    return this.prisma.item.findMany({
-      where: {
-        deleted: false,
-        store: { householdId, deleted: false },
-      },
-      orderBy: { name: 'asc' },
-      take: 2000,
-      select: {
-        id: true,
-        name: true,
-        storeId: true,
-        sectionId: true,
-        defaultUnit: true,
-        note: true,
-        purchaseCount: true,
-        lastPurchased: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
   }
 
   async createHousehold(dto: CreateHouseholdDto, userId: string) {

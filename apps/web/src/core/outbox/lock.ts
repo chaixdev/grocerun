@@ -117,9 +117,23 @@ function createLeaseRunner(
         return { acquired: false }
       }
 
+      // Keep renewing while `fn()` runs: a flush longer than `leaseMs` (slow
+      // cellular) must not let a second tab claim the expired lease (EC-006).
+      let renewal: ReturnType<typeof setInterval> | null = null
       try {
+        renewal = setInterval(() => {
+          const latest = readLease(storage, key)
+          if (latest?.token !== token) return
+          try {
+            storage.setItem(key, JSON.stringify({ token, expiresAt: now() + leaseMs }))
+          } catch {
+            // Renewal failure leaves the existing lease to expire naturally.
+          }
+        }, Math.max(1, Math.floor(leaseMs / 3)))
+
         return { acquired: true, value: await fn() }
       } finally {
+        if (renewal !== null) clearInterval(renewal)
         const latest = readLease(storage, key)
         if (latest?.token === token) {
           try {
