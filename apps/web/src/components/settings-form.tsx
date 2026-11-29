@@ -2,8 +2,20 @@
 import { useState, useEffect } from "react"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { useQueryClient } from "@tanstack/react-query"
 import { router } from "@/router"
 import { Button } from "@/components/ui/button"
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import {
     Form,
     FormControl,
@@ -24,7 +36,8 @@ import {
 } from "@/components/ui/collapsible"
 import { useAuth } from "@/core/auth"
 import { ChevronDown, ChevronRight, LogOut, RefreshCw } from "lucide-react"
-import { resetRxDb } from "@/core/rxdb"
+import { clearAllLocalData, useClearLocalData } from "@/core/query"
+import { useOutboxCommands } from "@/core/outbox"
 import { Checkbox } from "@/components/ui/checkbox"
 import { UpdateProfileSchema, type UpdateProfileDto } from "@grocerun/dto"
 import { InvitationManager } from "@/features/households"
@@ -43,7 +56,10 @@ interface SettingsFormProps {
 }
 
 export function SettingsForm({ user, households, invitationTimeoutMinutes }: SettingsFormProps) {
-    const { logout: authLogout } = useAuth()
+    const { logout: authLogout, accountKey } = useAuth()
+    const queryClient = useQueryClient()
+    const { pendingCount } = useOutboxCommands()
+    const clearLocalData = useClearLocalData()
     const [mounted, setMounted] = useState(false)
     const updateProfile = useUpdateProfile()
     const [profileOpen, setProfileOpen] = useState(false)
@@ -67,6 +83,16 @@ export function SettingsForm({ user, households, invitationTimeoutMinutes }: Set
 
     function onSubmit(values: UpdateProfileDto) {
         updateProfile.mutate(values)
+    }
+
+    async function onLogout() {
+        try {
+            await clearAllLocalData(accountKey, { queryClient })
+        } catch (err) {
+            console.error('Failed to clear local data during logout:', err)
+        } finally {
+            authLogout()
+        }
     }
 
     if (!mounted) {
@@ -129,20 +155,54 @@ export function SettingsForm({ user, households, invitationTimeoutMinutes }: Set
                         <Separator />
 
                         <div className="space-y-2">
-                            <p className="font-medium">Logout</p>
+                            <p className="font-medium">Log out</p>
                             <p className="text-sm text-muted-foreground">
                                 Sign out of your account on this device.
                             </p>
-                            <Button
-                                variant="outline"
-                                onClick={() => {
-                                    authLogout()
-                                }}
-                                className="w-full sm:w-auto"
-                            >
-                                <LogOut className="mr-2 h-4 w-4" />
-                                Sign Out
-                            </Button>
+                            {pendingCount > 0 ? (
+                                <AlertDialog>
+                                    <AlertDialogTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            data-testid="logout-trigger"
+                                            className="min-h-11 w-full sm:w-auto"
+                                        >
+                                            <LogOut className="mr-2 h-4 w-4" />
+                                            Log Out
+                                        </Button>
+                                    </AlertDialogTrigger>
+                                    <AlertDialogContent>
+                                        <AlertDialogHeader>
+                                            <AlertDialogTitle>Discard unsynced changes?</AlertDialogTitle>
+                                            <AlertDialogDescription>
+                                                You have {pendingCount} unsynced {pendingCount === 1 ? "change" : "changes"}. Logging out now will permanently discard this local work before it reaches the server.
+                                            </AlertDialogDescription>
+                                        </AlertDialogHeader>
+                                        <AlertDialogFooter>
+                                            <AlertDialogCancel data-testid="logout-cancel" className="min-h-11">
+                                                Cancel
+                                            </AlertDialogCancel>
+                                            <AlertDialogAction
+                                                data-testid="logout-confirm"
+                                                className="min-h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                                onClick={() => { void onLogout() }}
+                                            >
+                                                Discard &amp; log out
+                                            </AlertDialogAction>
+                                        </AlertDialogFooter>
+                                    </AlertDialogContent>
+                                </AlertDialog>
+                            ) : (
+                                <Button
+                                    variant="outline"
+                                    data-testid="logout-trigger"
+                                    onClick={() => { void onLogout() }}
+                                    className="min-h-11 w-full sm:w-auto"
+                                >
+                                    <LogOut className="mr-2 h-4 w-4" />
+                                    Log Out
+                                </Button>
+                            )}
                         </div>
                     </div>
                 </CollapsibleContent>
@@ -212,14 +272,22 @@ export function SettingsForm({ user, households, invitationTimeoutMinutes }: Set
                                 </div>
                             </div>
 
-                            <div className="space-y-2 rounded-lg border p-4">
+                            <div className="space-y-3 rounded-lg border bg-muted/20 p-4">
+                                <div className="space-y-1">
+                                    <p className="text-sm font-medium">Local data</p>
+                                    <p className="text-xs text-muted-foreground">
+                                        Wipe the local cache and queued commands, then fetch everything fresh from the server.
+                                    </p>
+                                </div>
                                 <Button
-                                    variant="outline"
+                                    variant="secondary"
                                     size="sm"
+                                    data-testid="clear-local-cache-btn"
+                                    className="min-h-11 w-full sm:w-auto"
                                     onClick={async () => {
                                         if (!confirm('This will delete all local data and re-sync from the server. Continue?')) return
                                         try {
-                                            await resetRxDb()
+                                            await clearLocalData()
                                             router.navigate({ to: "/lists", replace: true })
                                         } catch (err) {
                                             console.error('Reset failed:', err)
@@ -227,11 +295,8 @@ export function SettingsForm({ user, households, invitationTimeoutMinutes }: Set
                                     }}
                                 >
                                     <RefreshCw className="mr-2 h-4 w-4" />
-                                    Force clean &amp; resync
+                                    Clear local cache &amp; resync
                                 </Button>
-                                <p className="text-xs text-muted-foreground">
-                                    Wipe local database and pull everything fresh from the server.
-                                </p>
                             </div>
                         </div>
                     </div>

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { HouseholdStoreGroup } from "@/features/stores"
 import { CreateFirstHousehold } from "@/features/households"
 import { useStoreDirectory } from "@/features/stores/hooks/useStoreDirectory"
-import { resetRxDb } from "@/core/rxdb"
+import { useClearLocalData } from "@/core/query"
 import { router } from "@/router"
 import { RefreshCw } from "lucide-react"
 
@@ -19,6 +19,7 @@ export const Route = createFileRoute("/stores")({
 
 export function StoresPage() {
     const { data: households, isLoading, isError } = useStoreDirectory()
+    const clearLocalData = useClearLocalData()
     const [cleaningStores, setCleaningStores] = useState(false)
 
     if (isLoading) return <PageLoading />
@@ -27,7 +28,7 @@ export function StoresPage() {
         async function handleCleanAndResync() {
             if (!confirm('This will delete all local data and re-sync from the server. Continue?')) return
             setCleaningStores(true)
-            await resetRxDb()
+            await clearLocalData()
             router.navigate({ to: "/stores", replace: true })
         }
 

@@ -28,7 +28,6 @@ import {
   clearDomainData,
   waitForAppReady,
   TEST_USER_ID,
-  TEST_USER_ID_2,
 } from '../helpers';
 import { SseBroadcastService } from '../../src/sync/sse-broadcast.service';
 
@@ -70,34 +69,6 @@ beforeEach(async () => {
 
 afterEach(() => {
   notifySpy.mockClear();
-});
-
-describe('sync push broadcast', () => {
-  it('notifies the pusher with a collection-scoped payload', async () => {
-    const now = new Date().toISOString();
-    await agent(app)
-      .post('/sync/item/push')
-      .send([
-        {
-          newDocumentState: {
-            id: 'sse-notify-item-1',
-            name: 'Push-Notified Item',
-            storeId,
-            sectionId,
-            defaultUnit: 'piece',
-            updatedAt: now,
-          },
-          assumedMasterState: null,
-        },
-      ])
-      .expect(200);
-
-    await vi.waitFor(() => expect(notifySpy).toHaveBeenCalled());
-    const [userIds, payload] = notifySpy.mock.calls[0] as [string[], unknown];
-    expect(userIds).toContain(TEST_USER_ID);
-    expect(userIds).toContain(TEST_USER_ID_2);
-    expect(payload).toMatchObject({ collections: ['item'], reason: 'item.push' });
-  });
 });
 
 async function expectOneBroadcast(collections: string[]) {

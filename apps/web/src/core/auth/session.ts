@@ -223,10 +223,6 @@ export function getApiUrl(path: string): string {
   return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`
 }
 
-export function getSyncUrl(collection: string, operation: 'pull' | 'push'): string {
-  return `${API_BASE}/sync/${collection}/${operation}`
-}
-
 export function getStreamUrl(): string {
   return `${API_BASE}/sync/stream`
 }

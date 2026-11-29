@@ -24,3 +24,17 @@ export {
   SYNC_COLLECTIONS,
 } from './query-keys'
 export type { SyncCollectionName } from './query-keys'
+export {
+  clearAllLocalData,
+  deleteLegacyRxDbDatabases,
+  LEGACY_RXDB_DB_PATTERN,
+} from './legacy-cleanup'
+export type { ClearLocalDataOptions } from './legacy-cleanup'
+export {
+  assertOnline,
+  isOffline,
+  isOfflineError,
+  OfflineError,
+  requireOnline,
+} from './network-status'
+export { useClearLocalData } from './useClearLocalData'

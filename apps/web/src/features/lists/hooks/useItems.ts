@@ -1,7 +1,8 @@
-import { useRxMutation } from "@/core/lib/useRxMutation"
+import { useMutation } from "@tanstack/react-query"
+import { useEnqueueCommand } from "@/core/outbox"
 import { toast } from "sonner"
 
-// ----- Mutations -----
+// ----- Mutations (offline outbox, AC-002) -----
 
 interface UpdateItemInput {
   itemId: string
@@ -9,20 +10,25 @@ interface UpdateItemInput {
   sectionId?: string
   defaultUnit?: string
   note?: string
-  listId: string // for cache invalidation
+  /** Owning list so an edit can be drained for that list and overlaid. */
+  listId: string
 }
 
 export function useUpdateItem() {
-  return useRxMutation<UpdateItemInput>({
-    collection: "items",
-    deriveDocId: (v) => v.itemId,
-    derivePatch: ({ name, sectionId, defaultUnit, note }) => {
-      const patch: Record<string, unknown> = { name }
-      if (sectionId !== undefined) patch.sectionId = sectionId
-      if (defaultUnit !== undefined) patch.defaultUnit = defaultUnit
-      if (note !== undefined) patch.note = note
-      return patch
-    },
+  const enqueue = useEnqueueCommand()
+  return useMutation({
+    mutationFn: (input: UpdateItemInput) => enqueue({
+      type: 'UPDATE_ITEM',
+      listId: input.listId,
+      payload: {
+        itemId: input.itemId,
+        name: input.name,
+        sectionId: input.sectionId ?? null,
+        defaultUnit: input.defaultUnit ?? null,
+        note: input.note ?? null,
+        listId: input.listId,
+      },
+    }),
     onSuccess: () => toast.success("Item updated"),
     onError: () => toast.error("Failed to update item"),
   })

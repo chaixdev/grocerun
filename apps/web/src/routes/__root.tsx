@@ -26,10 +26,12 @@ import { api } from '@/core/lib/api'
 import {
   createAccountPersister,
   createAppQueryClient,
+  deleteLegacyRxDbDatabases,
   shouldDehydrateMutation,
   QUERY_CACHE_BUSTER,
   QUERY_CACHE_MAX_AGE_MS,
 } from '@/core/query'
+import { OutboxProvider, useOutboxEngine } from '@/core/outbox'
 import { startForegroundSyncStream } from '@/core/sse'
 
 const isTestMode = typeof window !== 'undefined'
@@ -247,19 +249,34 @@ function AccountQueryCache({
     dehydrateOptions: { shouldDehydrateMutation },
   }), [persister])
 
+  // Drop pre-pivot RxDB databases once per account mount (AC-010). Cleanup is
+  // best-effort and never blocks rendering.
+  useEffect(() => {
+    void deleteLegacyRxDbDatabases()
+  }, [accountKey])
+
   return (
     <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
-      <ForegroundSyncInvalidator queryClient={queryClient} />
-      {children}
+      <OutboxProvider accountKey={accountKey}>
+        <ForegroundSyncInvalidator queryClient={queryClient} />
+        {children}
+      </OutboxProvider>
     </PersistQueryClientProvider>
   )
 }
 
 function ForegroundSyncInvalidator({ queryClient }: { queryClient: QueryClient }) {
+  const engine = useOutboxEngine()
+
   useEffect(() => {
     if (isTestMode) return
-    const stream = startForegroundSyncStream({ queryClient })
+    const stream = startForegroundSyncStream({
+      queryClient,
+      onHouseholdRemoved: (householdId) => {
+        void engine.purgeHouseholdFromOutbox(householdId)
+      },
+    })
     return () => stream.stop()
-  }, [queryClient])
+  }, [queryClient, engine])
   return null
 }

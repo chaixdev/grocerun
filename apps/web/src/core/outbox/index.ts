@@ -69,3 +69,9 @@ export type {
 } from './types'
 export { useOutboxCommands } from './useOutboxCommands'
 export type { UseOutboxCommandsResult } from './useOutboxCommands'
+export {
+  OutboxProvider,
+  useEnqueueCommand,
+  useOutboxEngine,
+} from './OutboxProvider'
+export type { OutboxProviderProps } from './OutboxProvider'

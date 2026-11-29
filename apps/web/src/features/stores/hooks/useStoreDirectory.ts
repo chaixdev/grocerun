@@ -1,7 +1,7 @@
-import { useRxQuery } from "@/core/lib/useRxQuery"
-import { useMutation } from "@/core/lib/useMutation"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/core/lib/api"
-import { resyncHouseholds, resyncLists, resyncStores } from "@/core/rxdb"
+import { queryKeys, requireOnline } from "@/core/query"
+import { networkAwareErrorToast } from "@/core/lib/error-toast"
 import { toast } from "sonner"
 
 // ----- Types -----
@@ -19,77 +19,56 @@ export interface DirectoryHousehold {
   stores: DirectoryStore[]
 }
 
-export function useStoreDirectory() {
-  return useRxQuery<DirectoryHousehold[]>(
-    {
-      setup: async (db, triggerUpdate) => {
-        const compute = async () => {
-          const [households, stores, lists] = await Promise.all([
-            db.households.find().exec(),
-            db.stores.find().exec(),
-            db.lists.find().exec(),
-          ])
-
-          const activeListByStoreId = new Map<string, { id: string; updatedAt: string }>()
-          for (const list of lists) {
-            if (list.status === 'COMPLETED') continue
-            const existing = activeListByStoreId.get(list.storeId)
-            if (!existing || existing.updatedAt < list.updatedAt) {
-              activeListByStoreId.set(list.storeId, { id: list.id, updatedAt: list.updatedAt })
-            }
-          }
-
-          return households
-            .map((household) => ({
-              id: household.id,
-              name: household.name,
-              stores: stores
-                .filter((store) => store.householdId === household.id)
-                .map((store) => ({
-                  id: store.id,
-                  name: store.name,
-                  location: store.location ?? null,
-                  activeListId: activeListByStoreId.get(store.id)?.id ?? null,
-                })),
-            }))
-            .sort((a, b) => a.name.localeCompare(b.name))
-        }
-
-        const householdSub = db.households.find().$.subscribe(() => void triggerUpdate())
-        const storeSub = db.stores.find().$.subscribe(() => void triggerUpdate())
-        const listSub = db.lists.find().$.subscribe(() => void triggerUpdate())
-        return {
-          subscriptions: [
-            () => householdSub.unsubscribe(),
-            () => storeSub.unsubscribe(),
-            () => listSub.unsubscribe(),
-          ],
-          compute,
-        }
-      },
-      init: async () => {
-        resyncHouseholds()
-        resyncStores()
-        resyncLists()
-      },
-      errorMsg: 'Failed to load store directory',
-    },
-    [],
-  )
+interface HouseholdOverview {
+  id: string
+  name: string
+  stores: Array<{
+    id: string
+    name: string
+    location: string | null
+    lists: Array<{ id: string; status: string; updatedAt: string }>
+  }>
 }
 
-// ----- Mutations -----
+export function useStoreDirectory() {
+  return useQuery({
+    queryKey: queryKeys.householdOverview(),
+    queryFn: () => api.get<HouseholdOverview[]>('/household-overview'),
+    select: (households): DirectoryHousehold[] => households
+      .map((household) => ({
+        id: household.id,
+        name: household.name,
+        stores: household.stores
+          .map((store) => {
+            const activeList = [...store.lists]
+              .filter((list) => list.status !== 'COMPLETED')
+              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+            return {
+              id: store.id,
+              name: store.name,
+              location: store.location ?? null,
+              activeListId: activeList?.id ?? null,
+            }
+          }),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  })
+}
+
+// ----- Mutations (online-only, EC-007) -----
 
 export function useCreateStore() {
+  const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: { name: string; householdId: string; location?: string }) =>
-      api.post("/stores", data),
+    mutationFn: requireOnline((data: { name: string; householdId: string; location?: string }) =>
+      api.post("/stores", data)),
     onSuccess: () => {
-      resyncStores()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.stores() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.householdOverview() })
       toast.success("Store created")
     },
-    onError: () => {
-      toast.error("Failed to create store")
+    onError: (error) => {
+      networkAwareErrorToast(error, "Failed to create store")
     },
   })
 }

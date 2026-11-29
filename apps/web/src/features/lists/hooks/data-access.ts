@@ -1,4 +1,5 @@
-import { getRxDb } from "@/core/rxdb"
+import { api } from "@/core/lib/api"
+import { queryKeys } from "@/core/query"
 
 export interface SearchResult {
   id: string
@@ -8,50 +9,56 @@ export interface SearchResult {
   purchaseCount: number
 }
 
-export async function searchItems(storeId: string, query: string): Promise<SearchResult[]> {
-  const db = await getRxDb()
-  const docs = await db.items
-    .find({
-      selector: {
-        storeId: { $eq: storeId },
-        name: { $regex: query.trim() ? query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : ".*" },
-      },
-      sort: [{ purchaseCount: 'desc' }, { name: 'asc' }],
-      limit: 20,
-    })
-    .exec()
+type CatalogQueryClient = {
+  fetchQuery: <T>(options: {
+    queryKey: readonly unknown[]
+    queryFn: () => Promise<T>
+  }) => Promise<T>
+}
 
-  return docs.map((doc) => ({
-    id: doc.id,
-    name: doc.name,
-    sectionId: doc.sectionId ?? null,
-    defaultUnit: doc.defaultUnit ?? null,
-    purchaseCount: doc.purchaseCount,
-  }))
+/**
+ * Full active catalog for one store. The query is persisted by the shared
+ * TanStack Query cache, so a previously visited store stays searchable offline
+ * (AC-001) and offline adds can resolve a catalog match without a round-trip.
+ */
+export async function getStoreCatalog(
+  queryClient: CatalogQueryClient,
+  storeId: string,
+): Promise<SearchResult[]> {
+  return queryClient.fetchQuery({
+    queryKey: queryKeys.items(storeId),
+    queryFn: () => api.get<SearchResult[]>(`/items/store/${storeId}`),
+  })
+}
+
+export async function searchItems(
+  queryClient: CatalogQueryClient,
+  storeId: string,
+  query: string,
+): Promise<SearchResult[]> {
+  const items = await getStoreCatalog(queryClient, storeId)
+  const needle = query.trim().toLowerCase()
+
+  return items
+    .filter((item) => item.name.toLowerCase().includes(needle))
+    .sort((a, b) => (
+      b.purchaseCount - a.purchaseCount || a.name.localeCompare(b.name)
+    ))
+    .slice(0, 10)
 }
 
 export async function getTopItemsForStore(
+  queryClient: CatalogQueryClient,
   storeId: string,
   limit = 5,
-  threshold = 1
+  threshold = 1,
 ): Promise<SearchResult[]> {
-  const db = await getRxDb()
-  const docs = await db.items
-    .find({
-      selector: {
-        storeId: { $eq: storeId },
-        purchaseCount: { $gte: threshold },
-      },
-      sort: [{ purchaseCount: 'desc' }, { name: 'asc' }],
-      limit,
-    })
-    .exec()
+  const items = await getStoreCatalog(queryClient, storeId)
 
-  return docs.map((doc) => ({
-    id: doc.id,
-    name: doc.name,
-    sectionId: doc.sectionId ?? null,
-    defaultUnit: doc.defaultUnit ?? null,
-    purchaseCount: doc.purchaseCount,
-  }))
+  return items
+    .filter((item) => item.purchaseCount >= threshold)
+    .sort((a, b) => (
+      b.purchaseCount - a.purchaseCount || a.name.localeCompare(b.name)
+    ))
+    .slice(0, limit)
 }

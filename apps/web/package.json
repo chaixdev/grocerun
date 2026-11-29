@@ -37,7 +37,6 @@
     "@tanstack/react-router": "^1.170.15",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "dexie": "^4.3.0",
     "idb-keyval": "^6.3.0",
     "lucide-react": "^0.556.0",
     "next-themes": "^0.4.6",
@@ -45,7 +44,6 @@
     "react": "^19",
     "react-dom": "^19",
     "react-hook-form": "^7.68.0",
-    "rxdb": "^16.21.1",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.4.0",
     "zod": "^4.1.13"
@@ -72,7 +70,6 @@
     "typescript": "^5",
     "typescript-eslint": "^8",
     "vite": "6.4.3",
-    "vitest": "^4.1.1",
-    "z-schema": "^12.1.0"
+    "vitest": "^4.1.1"
   }
 }

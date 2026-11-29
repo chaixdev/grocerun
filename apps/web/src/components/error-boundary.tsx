@@ -2,8 +2,8 @@ import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { AlertCircle, RefreshCw, RotateCw } from "lucide-react"
-import { resetRxDb } from "@/core/rxdb"
-import { router } from "@/router"
+import { getAccountKey } from "@/core/auth"
+import { clearAllLocalData } from "@/core/query"
 
 export function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
     const [cleaning, setCleaning] = useState(false)
@@ -15,8 +15,10 @@ export function ErrorComponent({ error, reset }: { error: Error; reset: () => vo
     async function handleCleanAndResync() {
         if (!confirm('This will delete all local data and re-sync from the server. Continue?')) return
         setCleaning(true)
-        await resetRxDb()
-        router.navigate({ to: "/lists", replace: true })
+        // The route error component can render outside the query provider, so
+        // wipe persisted local state and hard-reload to rebuild it cleanly.
+        await clearAllLocalData(getAccountKey())
+        window.location.assign('/lists')
     }
 
     return (

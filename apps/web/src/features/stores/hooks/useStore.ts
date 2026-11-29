@@ -1,7 +1,7 @@
-import { useRxQuery } from "@/core/lib/useRxQuery"
-import { useMutation } from "@/core/lib/useMutation"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { api } from "@/core/lib/api"
-import { resyncItems, resyncListItems, resyncLists, resyncSections, resyncStores } from "@/core/rxdb"
+import { queryKeys, requireOnline } from "@/core/query"
+import { networkAwareErrorToast } from "@/core/lib/error-toast"
 import { toast } from "sonner"
 import { z } from "zod"
 
@@ -19,70 +19,48 @@ const StoreSchema = z.object({
 export type Store = z.infer<typeof StoreSchema>
 
 export function useStore(storeId: string) {
-  return useRxQuery<Store>(
-    {
-      setup: async (db, triggerUpdate) => {
-        const compute = async () => {
-          const doc = await db.stores.findOne(storeId).exec()
-          if (doc) {
-            return {
-              id: doc.id,
-              name: doc.name,
-              location: doc.location ?? null,
-              imageUrl: doc.imageUrl ?? null,
-              householdId: doc.householdId,
-            }
-          }
-          // The user may navigate immediately after a REST mutation, before
-          // RxDB has pulled the destination store. Fall back to the API so
-          // the route renders immediately; replication will replace this
-          // with the local document once it arrives.
-          const remoteStore = await api.get<Store>(`/stores/${storeId}`)
-          return remoteStore
-        }
-        const sub = db.stores.findOne(storeId).$.subscribe(() => void triggerUpdate())
-        return { subscriptions: [() => sub.unsubscribe()], compute }
-      },
-      init: async () => {
-        resyncStores()
-      },
-      errorMsg: 'Failed to load store',
-    },
-    [storeId],
-  )
+  return useQuery({
+    queryKey: queryKeys.store(storeId),
+    queryFn: () => api.get<Store>(`/stores/${storeId}`),
+  })
 }
 
-// ----- Mutations -----
+// ----- Mutations (online-only, EC-007) -----
 
 export function useUpdateStore(storeId: string, options?: { onSuccess?: () => void }) {
+  const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: { name: string; location?: string; imageUrl?: string }) =>
-      api.patch<Store>(`/stores/${storeId}`, data),
+    mutationFn: requireOnline((data: { name: string; location?: string; imageUrl?: string }) =>
+      api.patch<Store>(`/stores/${storeId}`, data)),
     onSuccess: () => {
-      resyncStores()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.store(storeId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.stores() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.householdOverview() })
       toast.success("Store updated successfully")
       options?.onSuccess?.()
     },
-    onError: () => {
-      toast.error("Failed to update store")
+    onError: (error) => {
+      networkAwareErrorToast(error, "Failed to update store")
     },
   })
 }
 
 export function useDeleteStore(storeId: string, options?: { onSuccess?: () => void }) {
+  const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => api.delete(`/stores/${storeId}`),
+    mutationFn: requireOnline(() => api.delete(`/stores/${storeId}`)),
     onSuccess: () => {
-      resyncStores()
-      resyncSections()
-      resyncItems()
-      resyncLists()
-      resyncListItems()
+      queryClient.removeQueries({ queryKey: queryKeys.store(storeId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.stores() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.sections() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.items() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.lists() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.householdOverview() })
       toast.success("Store deleted")
       options?.onSuccess?.()
     },
-    onError: () => {
-      toast.error("Failed to delete store")
+    onError: (error) => {
+      networkAwareErrorToast(error, "Failed to delete store")
     },
   })
 }

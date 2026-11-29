@@ -1,12 +1,12 @@
-import { useRxQuery } from "@/core/lib/useRxQuery"
-import { useMutation } from "@/core/lib/useMutation"
-import { api } from "@/core/lib/api"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { api, ApiError } from "@/core/lib/api"
 import {
-  resyncHouseholds,
-  resyncStores,
-} from "@/core/rxdb"
-import { refreshAfterHouseholdChange, cleanupAfterLeaveHousehold } from "@/core/rxdb/household-cleanup"
-import { ApiError } from "@/core/lib/api"
+  purgeHouseholdQueries,
+  queryKeys,
+  requireOnline,
+} from "@/core/query"
+import { networkAwareErrorToast } from "@/core/lib/error-toast"
+import { useOutboxEngine } from "@/core/outbox"
 import { toast } from "sonner"
 import { router } from "@/router"
 
@@ -23,9 +23,6 @@ export interface InvitationDetails {
   creatorName: string
 }
 
-// ----- Settings Households -----
-// Extended household type with ownerId and member count, used by settings page
-
 export interface HouseholdMemberSummary {
   userId: string
   name: string
@@ -40,93 +37,96 @@ export interface SettingsHousehold {
   members: HouseholdMemberSummary[]
 }
 
-export function useSettingsHouseholds() {
-  return useRxQuery<SettingsHousehold[]>(
-    {
-      setup: async (db, triggerUpdate) => {
-        const compute = async () => {
-          const docs = await db.households.find({ sort: [{ updatedAt: 'desc' }] }).exec()
-          return docs.map((doc) => ({
-            id: doc.id,
-            name: doc.name,
-            ownerId: doc.ownerId ?? null,
-            _count: { users: doc.memberCount },
-            members: doc.members ?? [],
-          }))
-        }
-        const sub = db.households.find().$.subscribe(() => void triggerUpdate())
-        return { subscriptions: [() => sub.unsubscribe()], compute }
-      },
-      init: async () => {
-        resyncHouseholds()
-        resyncStores()
-      },
-      errorMsg: 'Failed to load households',
-    },
-    [],
-  )
+type HouseholdViewResponse = {
+  id: string
+  name: string
+  ownerId: string | null
+  _count: { users: number }
+  members: HouseholdMemberSummary[]
 }
 
-// ----- Invitation Mutations -----
+// ----- Settings Households -----
+
+export function useSettingsHouseholds() {
+  return useQuery({
+    queryKey: queryKeys.households(),
+    queryFn: () => api.get<HouseholdViewResponse[]>('/households'),
+    select: (households): SettingsHousehold[] => households.map((household) => ({
+      id: household.id,
+      name: household.name,
+      ownerId: household.ownerId ?? null,
+      _count: { users: household._count?.users ?? household.members.length },
+      members: household.members ?? [],
+    })),
+  })
+}
+
+// ----- Invitation Mutations (online-only, EC-007) -----
 
 export function useCreateInvitation() {
-  return useMutation({
-    mutationFn: (data: { householdId: string }) =>
-      api.post<InvitationData>("/invitations", data),
+  const queryClient = useQueryClient()
+  return useMutation<InvitationData, Error, { householdId: string }>({
+    mutationFn: requireOnline((data: { householdId: string }) =>
+      api.post<InvitationData>("/invitations", data)),
     onSuccess: () => {
-      resyncHouseholds()
-      resyncStores()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.households() })
     },
-    onError: () => {
-      toast.error("Failed to create invitation")
+    onError: (error) => {
+      networkAwareErrorToast(error, "Failed to create invitation")
     },
   })
 }
 
 export function useGetInvitationDetails() {
-  return useMutation({
-    mutationFn: (token: string) =>
-      api.get<InvitationDetails>(`/invitations/${token}/details`),
-    onError: () => {
-      toast.error("Failed to verify invitation")
+  return useMutation<InvitationDetails, Error, string>({
+    mutationFn: requireOnline((token: string) =>
+      api.get<InvitationDetails>(`/invitations/${token}/details`)),
+    onError: (error) => {
+      networkAwareErrorToast(error, "Failed to verify invitation")
     },
   })
 }
 
 export function useJoinHousehold() {
-  return useMutation({
-    mutationFn: (token: string) =>
-      api.post<{ householdName: string }>("/invitations/join", { token }),
-    onSuccess: async (data) => {
-      await refreshAfterHouseholdChange()
+  const queryClient = useQueryClient()
+  return useMutation<{ householdName: string }, Error, string>({
+    mutationFn: requireOnline((token: string) =>
+      api.post<{ householdName: string }>("/invitations/join", { token })),
+    onSuccess: (data) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.all })
       toast.success("Joined Household", {
         description: `You have successfully joined ${data.householdName}`,
       })
       router.navigate({ to: "/lists", replace: true })
     },
-    onError: async (error) => {
+    onError: (error) => {
       if (error instanceof ApiError && error.status === 400 && String(error.message).includes('already a member')) {
-        await refreshAfterHouseholdChange()
+        void queryClient.invalidateQueries({ queryKey: queryKeys.all })
         toast.success("Household already linked", {
           description: "Refreshing your local data.",
         })
         router.navigate({ to: "/lists", replace: true })
         return
       }
-      toast.error("Failed to join household")
+      networkAwareErrorToast(error, "Failed to join household")
     },
   })
 }
 
 export function useLeaveHousehold() {
-  return useMutation({
-    mutationFn: (id: string) => api.post(`/households/${id}/leave`, {}),
+  const queryClient = useQueryClient()
+  const engine = useOutboxEngine()
+  return useMutation<unknown, Error, string>({
+    mutationFn: requireOnline((id: string) => api.post(`/households/${id}/leave`, {})),
     onSuccess: async (_data, householdId) => {
-      await cleanupAfterLeaveHousehold(householdId)
+      purgeHouseholdQueries(queryClient, householdId)
+      await engine.purgeHouseholdFromOutbox(householdId)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.households() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.householdOverview() })
       toast.success("Left household")
     },
-    onError: () => {
-      toast.error("Failed to leave household")
+    onError: (error) => {
+      networkAwareErrorToast(error, "Failed to leave household")
     },
   })
 }

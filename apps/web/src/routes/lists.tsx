@@ -5,7 +5,7 @@ import { PageLoading } from "@/components/ui/page-loading"
 import { Button } from "@/components/ui/button"
 import { HouseholdListGroup } from "@/features/lists"
 import { useDashboard } from "@/features/lists/hooks/useDashboard"
-import { resetRxDb } from "@/core/rxdb"
+import { useClearLocalData } from "@/core/query"
 import { router } from "@/router"
 import { RefreshCw } from "lucide-react"
 
@@ -16,6 +16,7 @@ export const Route = createFileRoute("/lists")({
 
 export function ListsPage() {
     const { data: households, isLoading, isError } = useDashboard()
+    const clearLocalData = useClearLocalData()
     const [cleaningLists, setCleaningLists] = useState(false)
 
     if (isLoading) return <PageLoading />
@@ -24,7 +25,7 @@ export function ListsPage() {
         async function handleCleanAndResync() {
             if (!confirm('This will delete all local data and re-sync from the server. Continue?')) return
             setCleaningLists(true)
-            await resetRxDb()
+            await clearLocalData()
             router.navigate({ to: "/lists", replace: true })
         }
 

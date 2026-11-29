@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ListEditor } from '@/features/lists/components/ListEditor'
 import type { ListDetail } from '@/features/lists/hooks/useListQueries'
 import { buildListItem } from '@/test/test-fixtures'
@@ -76,8 +77,16 @@ describe('ListEditor collaborative shopping', () => {
     localStorage.clear()
   })
 
+  function renderEditor() {
+    return render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ListEditor list={shoppingList} />
+      </QueryClientProvider>,
+    )
+  }
+
   it('keeps shopping controls and item actions available without the obsolete observer banner', () => {
-    render(<ListEditor list={shoppingList} />)
+    renderEditor()
 
     expect(screen.getByTestId('list-item-row-milk')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Check Milk' })).toBeEnabled()
@@ -89,7 +98,7 @@ describe('ListEditor collaborative shopping', () => {
 
   it('sends collaborative item and cancel-shopping actions through their mutation hooks', async () => {
     const user = userEvent.setup()
-    render(<ListEditor list={shoppingList} />)
+    renderEditor()
 
     await user.click(screen.getByRole('button', { name: 'Check Milk' }))
     expect(mocks.toggleItem).toHaveBeenCalledWith(

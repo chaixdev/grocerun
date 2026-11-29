@@ -1,70 +1,70 @@
-import { useMutation } from "@/core/lib/useMutation"
-import { useRxMutation } from "@/core/lib/useRxMutation"
-import { api } from "@/core/lib/api"
-import { resyncItems, resyncListItems, resyncLists } from "@/core/rxdb"
-import { getRxDb } from "@/core/rxdb"
-import type { ListDocType } from "@/core/rxdb"
-import { networkAwareErrorToast } from "@/core/lib/error-toast"
-import { toast } from "sonner"
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { api } from '@/core/lib/api'
+import { queryKeys, requireOnline } from '@/core/query'
+import { useEnqueueCommand, useOutboxEngine } from '@/core/outbox'
+import { networkAwareErrorToast } from '@/core/lib/error-toast'
+import { toast } from 'sonner'
 
-export { useAddItem } from "./useAddItem"
+export { useAddItem } from './useAddItem'
 
-// ----- Mutations -----
+/** Bounded wait for queued list edits to flush before `Complete Trip`. */
+export const COMPLETE_TRIP_DRAIN_TIMEOUT_MS = 15_000
+
+interface ServerList {
+  id: string
+  name: string
+  storeId: string
+  status: string
+  updatedAt: string
+  createdAt: string
+}
+
+// ----- List lifecycle mutations (online-only, EC-007) -----
 
 export function useCreateList() {
-  return useMutation({
-    mutationFn: (data: { storeId: string; name?: string }) =>
-      api.post<ListDocType>("/lists", data),
-    onSuccess: async (list) => {
-      // Insert directly into RxDB so the new list is immediately visible
-      // to local-first operations like useCompleteAndCreateList.addItem.
+  const queryClient = useQueryClient()
+  return useMutation<ServerList, Error, { storeId: string; name?: string }>({
+    mutationFn: requireOnline((data: { storeId: string; name?: string }) =>
+      api.post<ServerList>('/lists', data)),
+    onSuccess: (list) => {
       if (!list?.id) {
-        throw new Error("Server returned invalid list response — missing id")
+        throw new Error('Server returned invalid list response — missing id')
       }
-      const db = await getRxDb()
-      // Map the raw Prisma REST response to the RxDB ListDocType schema.
-      // The server's POST /lists returns a raw Prisma object that includes
-      // extra fields (deleted, deletedAt, createdAt). The sync endpoint
-      // (listToSyncDoc) performs this same transformation for replication —
-      // we mirror it here for direct REST mutations.
-      const doc: ListDocType = {
-        id: list.id,
-        name: list.name,
-        storeId: list.storeId,
-        status: list.status,
-        updatedAt: list.updatedAt,
-      }
-      await db.lists.upsert(doc)
-      resyncLists()
-      resyncListItems()
+      void queryClient.invalidateQueries({ queryKey: queryKeys.lists() })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.lists(list.storeId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.householdOverview() })
     },
     onError: (error) => {
-      networkAwareErrorToast(error, "Failed to create list")
+      networkAwareErrorToast(error, 'Failed to create list')
     },
   })
 }
 
-// ----- List Item Mutations -----
+// ----- List item mutations (offline outbox, AC-002) -----
 
 interface ToggleItemInput {
   itemId: string
   isChecked: boolean
   purchasedQuantity?: number
-  listId: string // for cache invalidation
+  listId: string
 }
 
 export function useToggleItem() {
-  return useRxMutation<ToggleItemInput>({
-    collection: "listItems",
-    deriveDocId: (v) => v.itemId,
-    derivePatch: ({ isChecked, purchasedQuantity }, doc) => {
-      let final = purchasedQuantity
-      if (final === undefined) {
-        final = isChecked && doc.purchasedQuantity === undefined ? (doc.quantity as number) : (doc.purchasedQuantity as number | undefined)
-      }
-      return { isChecked, purchasedQuantity: final }
-    },
-    onError: () => toast.error("Failed to update item"),
+  const enqueue = useEnqueueCommand()
+  return useMutation({
+    mutationFn: (input: ToggleItemInput) => enqueue({
+      type: 'TOGGLE_ITEM',
+      listId: input.listId,
+      payload: {
+        listId: input.listId,
+        listItemId: input.itemId,
+        isChecked: input.isChecked,
+        ...(input.purchasedQuantity !== undefined
+          ? { purchasedQuantity: input.purchasedQuantity }
+          : {}),
+      },
+    }),
+    onError: () => toast.error('Failed to update item'),
   })
 }
 
@@ -72,78 +72,115 @@ interface UpdateQuantityInput {
   listItemId: string
   quantity: number
   unit?: string
-  listId: string // for cache invalidation
+  listId: string
 }
 
 export function useUpdateItemQuantity() {
-  return useRxMutation<UpdateQuantityInput>({
-    collection: "listItems",
-    deriveDocId: (v) => v.listItemId,
-    derivePatch: ({ quantity, unit }) => {
-      const patch: Record<string, unknown> = { quantity }
-      if (unit !== undefined) patch.unit = unit
-      return patch
-    },
-    onError: () => toast.error("Failed to update quantity"),
+  const enqueue = useEnqueueCommand()
+  return useMutation({
+    mutationFn: (input: UpdateQuantityInput) => enqueue({
+      type: 'UPDATE_QUANTITY',
+      listId: input.listId,
+      payload: {
+        listId: input.listId,
+        listItemId: input.listItemId,
+        quantity: input.quantity,
+        ...(input.unit !== undefined ? { unit: input.unit } : {}),
+      },
+    }),
+    onError: () => toast.error('Failed to update quantity'),
   })
 }
 
 export function useRemoveItem() {
-  return useRxMutation<{ listItemId: string; listId: string }>({
-    collection: "listItems",
-    mode: "remove",
-    deriveDocId: (v) => v.listItemId,
-    onSuccess: () => toast.success("Item removed"),
-    onError: () => toast.error("Failed to remove item"),
+  const enqueue = useEnqueueCommand()
+  return useMutation({
+    mutationFn: (input: { listItemId: string; listId: string }) => enqueue({
+      type: 'REMOVE_ITEM',
+      listId: input.listId,
+      payload: { listId: input.listId, listItemId: input.listItemId },
+    }),
+    onSuccess: () => toast.success('Item removed'),
+    onError: () => toast.error('Failed to remove item'),
   })
 }
 
-// ----- List Status Mutations -----
+// ----- List lifecycle mutations (online-only, EC-007) -----
 
 interface ListStatusInput {
   listId: string
-  storeId: string // for invalidating store-related caches
+  storeId: string
+}
+
+function invalidateListScope(
+  queryClient: ReturnType<typeof useQueryClient>,
+  listId: string,
+  storeId: string,
+) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.list(listId) })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.lists(storeId) })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.lists() })
+  void queryClient.invalidateQueries({ queryKey: queryKeys.householdOverview() })
 }
 
 export function useStartShopping() {
-  return useMutation({
-    mutationFn: ({ listId }: ListStatusInput) =>
-      api.post<{ success: boolean }>(`/lists/${listId}/start-shopping`, {}),
-    onSuccess: () => {
-      resyncLists()
-      resyncListItems()
+  const queryClient = useQueryClient()
+  return useMutation<{ success: boolean }, Error, ListStatusInput>({
+    mutationFn: requireOnline(({ listId }: ListStatusInput) =>
+      api.post<{ success: boolean }>(`/lists/${listId}/start-shopping`, {})),
+    onSuccess: (_data, { listId, storeId }) => {
+      invalidateListScope(queryClient, listId, storeId)
     },
     onError: (error) => {
-      networkAwareErrorToast(error, "Failed to start shopping")
+      networkAwareErrorToast(error, 'Failed to start shopping')
     },
   })
 }
 
 export function useCancelShopping() {
-  return useMutation({
-    mutationFn: ({ listId }: ListStatusInput) =>
-      api.post<{ success: boolean }>(`/lists/${listId}/cancel-shopping`, {}),
-    onSuccess: () => {
-      resyncLists()
-      resyncListItems()
+  const queryClient = useQueryClient()
+  return useMutation<{ success: boolean }, Error, ListStatusInput>({
+    mutationFn: requireOnline(({ listId }: ListStatusInput) =>
+      api.post<{ success: boolean }>(`/lists/${listId}/cancel-shopping`, {})),
+    onSuccess: (_data, { listId, storeId }) => {
+      invalidateListScope(queryClient, listId, storeId)
     },
     onError: (error) => {
-      networkAwareErrorToast(error, "Failed to cancel shopping")
+      networkAwareErrorToast(error, 'Failed to cancel shopping')
     },
   })
 }
 
+/**
+ * Complete Trip drains every queued edit for the list first (AC-006). If the
+ * device is offline or flushing does not settle within the bounded wait, the
+ * completion is rejected and all queued edits remain intact.
+ */
 export function useCompleteList() {
-  return useMutation({
-    mutationFn: ({ listId }: ListStatusInput) =>
-      api.post<{ success: boolean }>(`/lists/${listId}/complete`, {}),
-    onSuccess: () => {
-      resyncLists()
-      resyncListItems()
-      resyncItems()
+  const queryClient = useQueryClient()
+  const engine = useOutboxEngine()
+
+  return useMutation<{ success: boolean }, Error, ListStatusInput>({
+    mutationFn: requireOnline(async ({ listId }: ListStatusInput) => {
+      const outcome = await engine.drainOutboxForList(listId, COMPLETE_TRIP_DRAIN_TIMEOUT_MS)
+      if (outcome.status === 'offline') {
+        throw new Error('Complete Trip requires an internet connection to sync your changes.')
+      }
+      if (outcome.status === 'timeout') {
+        throw new Error('Could not sync your pending changes. Check your connection and try again.')
+      }
+      return api.post<{ success: boolean }>(`/lists/${listId}/complete`, {})
+    }),
+    onSuccess: (_data, { listId, storeId }) => {
+      invalidateListScope(queryClient, listId, storeId)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.items() })
     },
     onError: (error) => {
-      networkAwareErrorToast(error, "Failed to complete trip")
+      if (error instanceof Error && error.message.startsWith('Could not sync your pending changes')) {
+        toast.error(error.message)
+        return
+      }
+      networkAwareErrorToast(error, 'Failed to complete trip')
     },
   })
 }

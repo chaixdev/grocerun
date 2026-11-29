@@ -1,20 +1,15 @@
 /**
  * React binding for the offline command outbox (AC-002 pending indicator).
  *
- * The outbox itself is framework-agnostic. The hook simply mirrors the
- * persisted queue into React state and exposes the flush/enqueue/drain helpers
- * so the UI can show `"N changes pending"` and gate `Complete Trip` on a
- * successful drain.
+ * The outbox itself is framework-agnostic. The hook mirrors the shared
+ * account-scoped engine's persisted queue into React state and exposes the
+ * flush/enqueue/drain helpers so the UI can show `"N changes pending"` and gate
+ * `Complete Trip` on a successful drain.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getAccountKey } from '@/core/auth'
-import {
-  createOutboxEngine,
-  type DrainOutcome,
-  type FlushOutcome,
-  type OutboxEngine,
-} from './outbox-engine'
+import { useCallback, useContext, useEffect, useState } from 'react'
+import { OutboxContext } from './OutboxProvider'
+import type { DrainOutcome, FlushOutcome, OutboxEngine } from './outbox-engine'
 import type { OutboxCommand, OutboxCommandInput } from './types'
 
 export type UseOutboxCommandsResult = {
@@ -25,39 +20,42 @@ export type UseOutboxCommandsResult = {
   drainForList: (listId: string, timeoutMs: number) => Promise<DrainOutcome>
 }
 
-export function useOutboxCommands(engine?: OutboxEngine): UseOutboxCommandsResult {
-  const resolvedEngine = useMemo(
-    () => engine ?? createOutboxEngine({ accountKey: getAccountKey() ?? 'unknown' }),
-    [engine],
-  )
+export function useOutboxCommands(engineOverride?: OutboxEngine): UseOutboxCommandsResult {
+  const contextEngine = useContext(OutboxContext)
+  const engine = engineOverride ?? contextEngine
+
+  if (!engine) {
+    throw new Error('useOutboxCommands() must be used within an OutboxProvider')
+  }
+
   const [commands, setCommands] = useState<OutboxCommand[]>([])
 
   useEffect(() => {
     let cancelled = false
 
     const load = () => {
-      void resolvedEngine.getCommands().then((next) => {
+      void engine.getCommands().then((next) => {
         if (!cancelled) setCommands(next)
       })
     }
 
     load()
-    const unsubscribe = resolvedEngine.subscribe(load)
+    const unsubscribe = engine.subscribe(load)
 
     return () => {
       cancelled = true
       unsubscribe()
     }
-  }, [resolvedEngine])
+  }, [engine])
 
-  const flush = useCallback(() => resolvedEngine.flush(), [resolvedEngine])
+  const flush = useCallback(() => engine.flush(), [engine])
   const enqueue = useCallback(
-    (input: OutboxCommandInput) => resolvedEngine.enqueue(input),
-    [resolvedEngine],
+    (input: OutboxCommandInput) => engine.enqueue(input),
+    [engine],
   )
   const drainForList = useCallback(
-    (listId: string, timeoutMs: number) => resolvedEngine.drainOutboxForList(listId, timeoutMs),
-    [resolvedEngine],
+    (listId: string, timeoutMs: number) => engine.drainOutboxForList(listId, timeoutMs),
+    [engine],
   )
 
   return {

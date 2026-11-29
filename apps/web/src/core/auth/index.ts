@@ -25,7 +25,6 @@ export {
   invalidateSession,
   onSessionChange,
   getApiUrl,
-  getSyncUrl,
   getStreamUrl,
 } from './session'
 export type { AppAuthUser, SessionEvent } from './session'

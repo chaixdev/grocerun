@@ -1,5 +1,6 @@
 
 import { useState, useEffect, useRef, useCallback } from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { Input } from "@/components/ui/input"
 import { searchItems, getTopItemsForStore } from "../hooks/data-access"
 import { Loader2 } from "lucide-react"
@@ -43,6 +44,7 @@ export function ItemAutocomplete({
     const suggestionsRef = useRef<HTMLDivElement>(null)
     const debounceRef = useRef<NodeJS.Timeout | null>(null)
     const lastQueryRef = useRef<string | null>(null) // Track last fetched query to prevent duplicate fetches
+    const queryClient = useQueryClient()
 
     // Fetch suggestions based on query
     const fetchSuggestions = useCallback(async (query: string) => {
@@ -53,12 +55,12 @@ export function ItemAutocomplete({
         setIsLoading(true)
         try {
             if (query.trim()) {
-                const items = await searchItems(storeId, query.trim())
+                const items = await searchItems(queryClient, storeId, query.trim())
                 if (lastQueryRef.current !== query) return
                 setSuggestions(items)
             } else {
                 // Empty query: show top items
-                const items = await getTopItemsForStore(storeId, 5, 1)
+                const items = await getTopItemsForStore(queryClient, storeId, 5, 1)
                 if (lastQueryRef.current !== query) return
                 setSuggestions(items)
             }
@@ -71,7 +73,7 @@ export function ItemAutocomplete({
                 setIsLoading(false)
             }
         }
-    }, [storeId])
+    }, [storeId, queryClient])
 
     // Debounced search - only triggers on value change, not on showSuggestions change
     useEffect(() => {
